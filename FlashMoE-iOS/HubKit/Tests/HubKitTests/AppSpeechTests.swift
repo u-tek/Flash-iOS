@@ -32,6 +32,40 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(one("open my exam"), .open(.exam))
     }
 
+    /// The names were made plainer: the new ones work, and the ones from before still do.
+    func testNewNamesAndOldOnes() {
+        for (p, said) in [(AppPlace.tonight, ["routines", "my routines", "tonight"]), (.offline, ["offline books", "the offline library"]), (.loose, ["to do", "my to-do list", "my to dos", "my loose ends"]), (.exam, ["test a new model", "my exam"])] {
+            for s in said { XCTAssertEqual(one("open \(s)"), .open(p), s) }
+        }
+        XCTAssertEqual(one("Offline books"), .open(.offline)); XCTAssertEqual(one("Test a new model"), .open(.exam))
+        XCTAssertEqual([AppPlace.tonight, .offline, .loose, .exam].map(\.name), ["Routines", "Offline books", "To do", "Test a new model"])
+        XCTAssertEqual(one("What was sent"), .show("privacy.outbox"))
+        // whichever name the list of settings has
+        let new = ["privacy": "Hide personal details", "privacy.outbox": "What was sent", "answers.ahead": "Start while I type", "answers.touch": "Interactive answers", "app.itself": "Control the app by asking", "loose": "To do"]
+        var renamed = app
+        renamed.settings = app.settings.map { e in var e = e; e.name = new[e.id] ?? e.name; return e }
+        for a in [app, renamed] {
+            XCTAssertEqual(a.read("enable work ahead")?.steps, [.flip("answers.ahead", true)]); XCTAssertEqual(a.read("work ahead")?.steps, [.flip("answers.ahead", true)])
+            XCTAssertEqual(a.read("turn off answers you can touch")?.steps, [.flip("answers.touch", false)])
+            XCTAssertEqual(a.read("turn on the privacy shield")?.steps, [.flip("privacy", true)])
+            XCTAssertEqual(a.read("open the outbox")?.steps, [.show("privacy.outbox")])
+        }
+        XCTAssertEqual(renamed.read("turn on start while I type")?.steps, [.flip("answers.ahead", true)])
+        XCTAssertEqual(renamed.read("turn off interactive answers")?.steps, [.flip("answers.touch", false)])
+        XCTAssertEqual(renamed.read("Hide personal details")?.steps, [.flip("privacy", true)])
+        XCTAssertEqual(renamed.read("turn off control the app by asking")?.steps, [.flip("app.itself", false)])
+        XCTAssertEqual(renamed.read("show me what was sent")?.steps, [.show("privacy.outbox")])
+    }
+
+    func testTheTone() throws {
+        guard case .chat(.tone(let one))? = one("Set the tone to playful"), case .chat(.tone(let two))? = self.one("make the mood of this chat kind and calm") else { return XCTFail("not understood") }
+        XCTAssertEqual(one.name, "Playful"); XCTAssertEqual(two.name, "Kind, Calm")
+        XCTAssertEqual(self.one("set the tone back to normal"), .chat(.tone(MoodLevels())))
+        XCTAssertFalse(AppGuard.needsTap(.chat(.tone(one)))); XCTAssertFalse(AppStep.chat(.tone(one)).repeats)
+        for s in ["set the tone to purple", "set my mood to calm", "set the tone", "set the tone to playful and loud"] { XCTAssertNil(self.one(s), s) }
+        XCTAssertEqual(try JSONDecoder().decode(AppStep.self, from: JSONEncoder().encode(AppStep.chat(.tone(two)))), .chat(.tone(two)))
+    }
+
     func testQuiz() {
         XCTAssertEqual(one("Quiz me on this, please"), .quiz)
         XCTAssertEqual(one("can you quiz me"), .quiz)
@@ -53,7 +87,7 @@ final class AppSpeechTests: XCTestCase {
     func testSwitches() {
         XCTAssertEqual(one("turn off the glow"), .flip("look.glow", false))
         XCTAssertEqual(one("turn memory off"), .flip("memory", false))
-        XCTAssertEqual(one("enable work ahead"), .flip("answers.ahead", true))
+        XCTAssertEqual(one("enable start while I type"), .flip("answers.ahead", true))
         XCTAssertEqual(one("lock the journal"), .flip("journal.lock", true))
         XCTAssertEqual(one("Use my PC"), .flip("model.pc", true))
         XCTAssertEqual(one("turn off thinking"), .pick("model.thinking", "off"))
@@ -138,5 +172,7 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(one("Seal this chat"), .chat(.seal)); XCTAssertEqual(one("unseal the chat"), .chat(.unseal))
         XCTAssertFalse(AppGuard.needsTap(.chat(.seal))); XCTAssertTrue(AppGuard.needsTap(.chat(.unseal)))
         XCTAssertNil(one("seal the envelope"))
+        for s in ["Turn on private", "make this chat private", "turn private on"] { XCTAssertEqual(one(s), .chat(.seal), s) }
+        XCTAssertEqual(one("turn off private"), .chat(.unseal)); XCTAssertNil(one("make the photo private"))
     }
 }

@@ -15,6 +15,8 @@ struct HubChatView: View {
 
     @State private var showModelPicker = false
     @State private var showRegenPicker = false
+    /// the reply another model writes again
+    @State private var rewriting: UUID?
     @State private var regenModel: ModelRef?
     @State private var preview: ArtifactContent?
     /// the reply something is asked about beside the chat
@@ -22,15 +24,14 @@ struct HubChatView: View {
     @State private var trial: TrialSpot?
     @State private var opinion: OpinionSpot?
     @State private var shelf = SiteShelf.shared
-    @State private var showSystemPrompt = false
     @State private var editing: UUID?
-    @State private var activity = ModelActivity.shared
     @State private var work = LiveWork.shared
     @State private var stage = AskStage.shared
     /// the turn being read
     @State private var reading: UUID?
     @State private var opened: URL?
     @Environment(\.roomForSources) private var room
+    @AppStorage(SideListButton.key) private var listOpen = true
     @Environment(\.crease) private var crease
     @Environment(\.hasPanel) private var hasPanel
 
@@ -83,17 +84,14 @@ struct HubChatView: View {
             } else {
                 TurnsScroll(turns: turns, running: isActive, question: { msgs[$0.range.lowerBound].text },
                             stop: stop, onStop: { ChatStop.shared.arrived(stop?.id) },
-                            onCurrent: { reading = $0 },
-                            onPastEnd: widget == nil && !isActive && router.path.count == 1 ? { router.newChat() } : nil) { turn in
+                            onCurrent: { reading = $0 }) { turn in
                     turnView(turn, msgs, newest, newestProfile)
                 }
                 .padding(.trailing, ask.column)
                 .onChange(of: shownSources(msgs, turns), initial: true) { _, s in ask.sources = s }
-                .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), report: isActive || isDark ? nil : msgs.last { $0.research != nil },
-                                    newest: isActive ? nil : conversation.flatMap { BesideChat.aside($0) }))
+                .modifier(GoesWith(ask: ask, kinds: goesWith(msgs), newest: isActive ? nil : conversation.flatMap { BesideChat.aside($0) }))
             }
         }
-        .modifier(RoomForMood(chat: conversation))
         .modifier(WordPlace(chat: conversationId, isOn: widget == nil && profile == nil && conversation?.companionId == nil))
         .modifier(WidgetChatFrame(widget: widget, chat: conversationId))
         .modifier(SealedPage(isSealed: isSealed, isDark: isDark, changed: { if isDark { ask.alone() }; fillAskBox() }))
@@ -103,28 +101,20 @@ struct HubChatView: View {
         .navigationTitle(conversation?.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if widget == nil {   // a widget's chat has the widget's name
-                ToolbarItem(placement: .principal) {
-                    ModelName(selection: chatModel, color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
-                              actions: { chatActions }, auto: auto,
-                              why: AutoPick.shared.why[conversationId] ?? conversation?.messages.last(where: { $0.role == .assistant })?.why) { showModelPicker = true }
-                    .environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
-                    .padding(.trailing, ask.column)   // over the text, not over the sources beside it
-                }
-                .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
-            }
             if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil, !ask.hasTabs {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
-            if hasPanel, router.path.count == 1, widget == nil {
+            if hasPanel || !listOpen, router.path.count == 1, widget == nil {   // else the list beside it has the button
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
                 }
             }
-            if !isActive, !isDark, !(room && ask.hasTabs), let r = msgs.last(where: { $0.research != nil }) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: r.text, subject: Text(conversation?.title ?? "Report")) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel("Share the report")
+            if widget == nil {   // a widget's chat has the widget's name
+                ModelBar(column: ask.column) {
+                    ModelName(selection: chatModel, auto: auto, chat: conversationId) { showModelPicker = true }
+                        .environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
+                } more: { isBar in
+                    ChatMore(chat: conversationId, isBar: isBar)
                 }
             }
         }
@@ -133,16 +123,15 @@ struct HubChatView: View {
         }
         .sheet(isPresented: $showRegenPicker) { ModelsSheet(selection: $regenModel).environment(\.isSealed, isSealed) }
         .onChange(of: regenModel) { _, ref in
-            guard let ref else { return }
+            guard let ref, let reply = rewriting else { return }
             regenModel = nil
-            runner.regenerate(conversationId, with: ref)
+            rewrite(reply, with: ref)
         }
         .modifier(OpenedLarge(content: $preview, chat: conversationId, ask: ask, hasRoom: room && widget == nil))
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
             // made just now: it opens by itself where it doesn't cover the chat
             if room, isActive, at != nil, let s = shelf.site(of: conversationId) { ask.drawn = nil; ask.cameByOpening = true; ask.site = s.id }
         }
-        .sheet(isPresented: $showSystemPrompt) { SystemPromptSheet(chat: conversationId) }
         .linkSheet($opened)
         .sheet(item: $side) { SideSheet(spot: $0) }
         .modifier(ReplyCheckSheets(trial: $trial, opinion: $opinion))
@@ -168,7 +157,7 @@ struct HubChatView: View {
             if a.version == 0 { a.mode = .chat }
             a.modes = modes
             if !a.modes.contains(a.mode) { a.mode = .chat }
-            a.placeholder = widget != nil || profile != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
+            a.placeholder = widget != nil || profile != nil ? "Change anything" : nil
             a.attachments += router.takeAttachments(for: conversationId)
             a.chat = conversationId
             a.actions = { widget == nil ? [] : widgetActions }
@@ -196,7 +185,7 @@ struct HubChatView: View {
                 if let p = conversation?.profileId { return ProfileChat.chips(p, conversationId, typing) }
                 return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? MoodDesk.shared.chip(conversation)
             }
-            a.over = { WordPanel.over(conversationId) ?? MoodDesk.shared.panel(conversation) }
+            a.over = { WordPanel.over(conversationId) }
         }
     }
 
@@ -223,6 +212,8 @@ struct HubChatView: View {
         let first = msgs[turn.range.lowerBound]
         let asked = first.role == .user ? first.text : nil
         let splits = store.splits[conversationId] ?? [:]
+        // the reply its buttons stand under, once it's done
+        let closes: Int? = isLast && isActive ? nil : turn.range.last { msgs[$0].role == .assistant && (!msgs[$0].text.isEmpty || $0 == msgs.count - 1) }
         return VStack(alignment: .leading, spacing: Theme.Space.l) {
             ForEach(turn.range.map { msgs[$0] }.enumerated().map { (i: turn.range.lowerBound + $0.offset, m: $0.element) }, id: \.m.id) { i, m in
                 let last = i == msgs.count - 1, running = runner.isRunning
@@ -231,21 +222,24 @@ struct HubChatView: View {
                 let stop = ask.stop.flatMap { $0.reply == m.id ? $0 : nil }
                 let isNewest = newest.values.contains(m.id)
                 let checks = isActive && last ? ReplyChecks() : looksInto(i, msgs, asked)
+                let hasButtons = m.role == .user ? isLast : i == closes
+                let rewrites = !running && (last || m.role == .assistant && hasButtons && widget == nil && profile == nil)
                 // the others stand still while words come in for one
                 Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
-                                 last: last, running: running, room: room, isNewest: isNewest || m.id == newestProfile, fix: last ? fix?.word : nil, stop: stop)) {
+                                 last: last, hasButtons: hasButtons, running: running, room: room, isNewest: isNewest || m.id == newestProfile, fix: last ? fix?.word : nil, stop: stop)) {
                 MessageView(message: m,
                             toolResults: results,
                             sources: sources,
                             asked: asked,
                             isStreaming: isActive && last,
                             isLatest: last,
+                            hasButtons: hasButtons,
                             fix: last ? fix : nil,
                             onPreview: { lang, code in
                                 preview = ArtifactContent(title: InReply.name(lang, code) ?? title(for: lang, code: code), language: lang, code: code)
                             },
-                            onRegenerate: last && !running ? { runner.regenerate(conversationId) } : nil,
-                            onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,
+                            onRegenerate: rewrites ? { rewrite(m.id) } : nil,
+                            onRegenerateWith: rewrites && m.role == .assistant ? { rewriting = m.id; showRegenPicker = true } : nil,
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
                             onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { askAside(m.id) } : nil,
@@ -336,7 +330,7 @@ struct HubChatView: View {
         var results: [String: ToolResult]
         var sources: [AnswerSource]
         var asked: String?
-        var streaming: Bool, last: Bool, running: Bool, room: Bool, isNewest: Bool
+        var streaming: Bool, last: Bool, hasButtons: Bool, running: Bool, room: Bool, isNewest: Bool
         var fix: String?
         var stop: SourceStop?
     }
@@ -377,6 +371,15 @@ struct HubChatView: View {
         router.pending = .chat(id)
     }
 
+    /// Writes a reply again. With more after it that happens in a new chat, so nothing here is lost.
+    private func rewrite(_ reply: UUID, with model: ModelRef? = nil) {
+        guard let msgs = conversation?.messages, let i = msgs.firstIndex(where: { $0.id == reply }) else { return }
+        if !msgs[i...].contains(where: { $0.role == .user && $0.id != reply }) { runner.regenerate(conversationId, with: model); return }
+        guard let id = store.branch(conversationId, at: i) else { return }
+        runner.regenerate(id, with: model)
+        router.pending = .chat(id)
+    }
+
     private func branch(at i: Int) {
         if let id = store.branch(conversationId, at: i) { router.pending = .chat(id) }
     }
@@ -410,7 +413,6 @@ struct HubChatView: View {
             SiteTalk.tell(text, atts, ask, site: site)
             return
         }
-        ask.placeholder = widget == nil && profile == nil ? "Ask a follow-up" : "Change anything"
         stage.takeCursorOut()
         stage.sent()
         router.lastInteraction = Date()
@@ -420,51 +422,16 @@ struct HubChatView: View {
             return
         }
         runner.submit(text, attachments: atts, mode: mode, in: conversationId)
-        if mode == .research { ask.mode = .chat }
     }
 
-    /// What can be done with the widget, in the tray.
+    /// What can be done with the widget, in the + menu.
     private var widgetActions: [ComposerAction] {
-        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", kind: .button({ showModelPicker = true })),
-         ComposerAction(title: "Delete widget", symbol: "trash", kind: .button({
+        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", run: { showModelPicker = true }),
+         ComposerAction(title: "Delete widget", symbol: "trash", run: {
              guard let widget else { return }
              if !router.path.isEmpty { router.path.removeLast() }
              WidgetShelf.shared.delete(widget)
-         }))]
-    }
-
-    /// Nothing leaves a sealed chat but to the user's own PC. This switch is the only thing that opens it again.
-    private var sealing: [ComposerAction] {
-        guard let c = conversation, Seal.fits(c) else { return [] }
-        let on = Binding(get: { conversation?.sealed ?? false }, set: { v in if v { Seal.close(conversationId) } else { Seal.open(byHand: conversationId) } })
-        return [ComposerAction(title: "Sealed", symbol: "lock", kind: .toggle(on))]
-    }
-
-    /// What can be done with the chat, under the model's name.
-    private var chatActions: [ComposerAction] {
-        var out: [ComposerAction] = [
-            ComposerAction(title: "Tools", symbol: "wrench.and.screwdriver",
-                           kind: .toggle(Binding(get: { conversation?.toolsEnabled ?? true },
-                                                 set: { v in store.update(conversationId, touch: false) { $0.toolsEnabled = v } }))),
-            ComposerAction(title: "System prompt", symbol: "text.quote", kind: .button({ showSystemPrompt = true })),
-        ]
-        if !isDark {
-            out.append(ComposerAction(title: "Compare", symbol: "rectangle.split.2x1", kind: .button({ stage.takeCursorOut(); router.push(.compare(conversationId)) }),
-                                      disabled: runner.isRunning || conversation?.messages.isEmpty != false && ask.isEmpty))
-        }
-        out.insert(contentsOf: sealing, at: 1)
-        if MoodDesk.shared.has(conversation) {
-            out.append(ComposerAction(title: "Mood", symbol: "slider.horizontal.3", kind: .button({ stage.takeCursorOut(); MoodDesk.shared.show(conversationId) })))
-        }
-        if ExpertShelf.shared.chats[conversationId] != nil {
-            out.append(ComposerAction(title: "Chat picture", symbol: "circle.circle", kind: .button({ stage.takeCursorOut(); router.push(.chatPicture(conversationId)) })))
-        }
-        // not while it streams: the export is the whole chat
-        if let conv = conversation, !conv.messages.isEmpty, !isActive {
-            if !isDark { out.append(ComposerAction(title: "Share chat", symbol: "square.and.arrow.up", kind: .share(ChatExport.markdown(conv)))) }
-            out.append(ComposerAction(title: "Copy chat", symbol: "doc.on.doc", kind: .button({ UIPasteboard.general.string = ChatExport.markdown(conv); stage.say("Copied") })))
-        }
-        return out
+         })]
     }
 }
 
@@ -521,7 +488,6 @@ private struct ChatTurn: Identifiable {
 private struct GoesWith: ViewModifier {
     let ask: AskModel
     let kinds: [BesideKind]
-    let report: Message?
     /// the newest reply that's done
     let newest: SideSpot?
 
@@ -530,6 +496,5 @@ private struct GoesWith: ViewModifier {
             .onChange(of: kinds, initial: true) { _, k in ask.goesWith = k }
             // the chat went on: so does what's asked on the side
             .onChange(of: newest) { _, n in if ask.aside != nil, let n { ask.aside = n } }
-            .onChange(of: report?.id, initial: true) { ask.report = report?.text }
     }
 }

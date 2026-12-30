@@ -24,6 +24,7 @@ enum AnswerFocus: String, CaseIterable, Identifiable {
     case web = "Web", news = "News", academic = "Academic", reddit = "Reddit", youtube = "YouTube", code = "Code"
     case offline = "Offline"
     var id: String { rawValue }
+    var name: String { self == .offline ? "Offline books" : rawValue }
 
     var symbol: String {
         switch self {
@@ -56,7 +57,7 @@ struct AnswerSource: Identifiable, Hashable {
     var url: String
     var snippet: String
     var read = false
-    /// Shown in place of the web site's name (the offline library's title).
+    /// Shown in place of the web site's name (the offline book's title).
     var label: String? = nil
     /// The words on the page that back what it was cited for.
     var quote: String? = nil
@@ -217,7 +218,7 @@ final class AnswerSession {
         let hub = HubServices.shared, model = modelAsked(), phone = PCLink.shared.phone
         let isHere = model.flatMap { hub.providers.provider($0.providerId)?.kind } == .onDevice
         guard isHere || phone != nil else { return Fix(word: "Try again") { self.again() } }
-        if !OfflineLibrary.shared.enabledBooks.isEmpty { return Fix(word: "Use the offline library") { self.again(focus: .offline, with: isHere ? nil : phone) } }
+        if !OfflineLibrary.shared.enabledBooks.isEmpty { return Fix(word: "Use the offline books") { self.again(focus: .offline, with: isHere ? nil : phone) } }
         return Fix(word: "Answer without searching") { self.again(searches: false, with: isHere ? nil : phone) }
     }
 
@@ -519,7 +520,7 @@ final class AnswerSession {
         }
     }
 
-    /// What an answer was written from and with, for "What made it say that".
+    /// What an answer was written from and with, for "Which source mattered".
     private static func origin(_ q: String, _ answer: String, by label: String, _ model: ModelRef, _ asked: ChatRequest, _ given: [(id: Int, text: String)],
                                _ sources: [AnswerSource], spent: Int?) -> TrialStart {
         let before = asked.messages.dropLast().map { TrialMaterial.Turn(asked: $0.role == .user, text: $0.text) }
@@ -544,7 +545,7 @@ final class AnswerSession {
         }.value
     }
 
-    // MARK: Offline library
+    // MARK: Offline books
 
     /// Articles from the offline libraries: phrases of the question looked up as titles,
     /// or, when none match, titles the model suggests. Only the paragraphs that best
@@ -553,7 +554,7 @@ final class AnswerSession {
                                 model: String, turn tid: UUID) async throws -> ([AnswerSource], [Int: String]) {
         let books = ZimShelf.shared.books
         if books.isEmpty {
-            throw ProviderError("There's no offline library on this phone yet. Get Wikipedia in Settings → Offline library, then ask again.")
+            throw ProviderError("There are no offline books on this iPhone yet. Get Wikipedia in Settings → Offline books, then ask again.")
         }
         let limit = onDevice ? 3 : 5
         var hits = await Task.detached(priority: .userInitiated) { OfflineSearch.find(q, books: books, limit: limit) }.value
@@ -569,7 +570,7 @@ final class AnswerSession {
         }
         try Task.checkCancellation()
         if hits.isEmpty {
-            throw ProviderError("Nothing in your offline library matched. Try naming the topic, like “black hole” or “French Revolution”.")
+            throw ProviderError("Nothing in your offline books matched. Try naming the topic, like “black hole” or “French Revolution”.")
         }
         let sources = hits.enumerated().map { i, h in
             AnswerSource(id: i + 1, title: h.title, url: h.url, snippet: "", label: h.book.title)

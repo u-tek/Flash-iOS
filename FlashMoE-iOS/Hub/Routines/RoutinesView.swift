@@ -1,8 +1,7 @@
 /*
- * RoutinesView.swift — what the phone does by itself, at set times or when something happens: the
- * rows on Tonight. Each is one sentence that unfolds out of its row, and every part of it changes
- * where it stands: the time by dragging it, the rest with a tap. A new one is written in the ask
- * box: "What, and when?"
+ * RoutinesView.swift — what the phone does by itself, at set times or when something happens: a
+ * card each on the Routines page. It unfolds to what it does, when, with which model and what it
+ * may do. A new one is written in the ask box: "What, and when?"
  */
 
 import EventKit
@@ -15,15 +14,13 @@ import HubKit
 final class RoutineDesk {
     static let shared = RoutineDesk()
 
-    /// The ask box is on Tonight, for a new routine.
+    /// The ask box is on the page, for a new routine.
     private(set) var isWriting = false
     var open: Set<UUID> = []
     /// The one whose days, time and repeats are laid out.
     var laidOut: UUID?
     /// The one that was just added.
     private(set) var fresh: UUID?
-    /// The finger is on a time, and the page holds still.
-    var holds = false
 
     @ObservationIgnored private let store = RoutineStore.shared
 
@@ -83,8 +80,6 @@ final class RoutineDesk {
         return true
     }
 
-    func shown(_ id: UUID) { if fresh == id { fresh = nil } }
-
     func turn(_ id: UUID) {
         withAnimation(Theme.Motion.grow) {
             if open.contains(id) { open.remove(id); if laidOut == id { laidOut = nil } } else { open.insert(id) }
@@ -99,58 +94,39 @@ final class RoutineDesk {
     }
 }
 
-/// Rows for Tonight's list.
-struct RoutineRows: View {
-    @State private var store = RoutineStore.shared
-    private let desk = RoutineDesk.shared
-
-    var body: some View {
-        ForEach(store.routines) { r in
-            RoutineRow(routine: r)
-                .id(r.id)
-                .pageRow(margin: Theme.Space.page)
-                .swipeActions { Button("Delete", role: .destructive) { desk.delete(r) } }
-        }
-        Button { desk.write() } label: {
-            HStack {
-                Text("New routine").font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                Spacer()
-                Image(systemName: "plus").font(.system(size: 18, weight: .regular)).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton).contentShape(Rectangle())
-        }
-        .buttonStyle(.press)
-        .pageRow(margin: Theme.Space.page)
-    }
-}
-
-/// Its name, its time and a switch; the sentence unfolds under them.
-private struct RoutineRow: View {
+/// Its name, when it runs and a switch, and the rest of it once it's unfolded.
+struct RoutineCard: View {
     let routine: Routine
     @Environment(AppRouter.self) private var router
-    @State private var renaming = false
+    @Environment(ProviderStore.self) private var providers
+    @State private var task = ""
     @State private var name = ""
-    /// the time under the finger, before it's kept
-    @State private var moving: RoutineTime?
+    @State private var renaming = false
+    @State private var picking = false
+    @FocusState private var typing: Bool
     private let desk = RoutineDesk.shared
     private let store = RoutineStore.shared
 
     var body: some View {
-        let r = routine, isOpen = desk.open.contains(r.id)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Theme.Space.l) {
-                Button { desk.turn(r.id) } label: { head(r) }
-                    .buttonStyle(.press)
-                    .accessibilityValue(isOpen ? "Open" : "Closed")
-                Toggle(r.name, isOn: Binding(get: { r.enabled }, set: { on in change { $0.enabled = on } })).labelsHidden()
+        let isOpen = desk.open.contains(routine.id)
+        RowGroup {
+            VStack(spacing: 0) {
+                SwitchHead(name: routine.name, line: status?.text ?? routine.whenText, dot: status?.color, isOpen: isOpen, isOn: binding(\.enabled)) { desk.turn(routine.id) }
+                    .contextMenu { more }
+                if isOpen { words }
             }
-            .contextMenu { more(r) }
             if isOpen {
-                RoutineSentence(routine: r, moving: $moving, change: change)
-                    .transition(.opacity.combined(with: .offset(y: -Theme.Space.m)))
-                foot(r).transition(.opacity)
+                times
+                tells
+                GoRow(title: "Model", value: ModelTitle.short(providers.label(routine.model ?? providers.resolvedDefault()))) { picking = true }
+                ToggleRow(title: "Use tools", isOn: Binding(get: { routine.useTools }, set: { on in change { $0.useTools = on; if !on { $0.autoApprove = false } } }))
+                if routine.useTools {
+                    ToggleRow(title: "Act without asking", isOn: Binding(get: { routine.autoApprove ?? false }, set: { on in change { $0.autoApprove = on } }))
+                }
+                foot
             }
         }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: binding(\.model)) }
         .alert("Name", isPresented: $renaming) {
             TextField("Name", text: $name)
             Button("Save") {
@@ -161,152 +137,44 @@ private struct RoutineRow: View {
         }
     }
 
+    private func binding<V>(_ part: WritableKeyPath<Routine, V>) -> Binding<V> {
+        Binding(get: { routine[keyPath: part] }, set: { v in change { $0[keyPath: part] = v } })
+    }
+
     private func change(_ fill: (inout Routine) -> Void) {
         guard var now = store.routine(routine.id) else { return }
         fill(&now)
         withAnimation(Theme.Motion.quick) { store.save(now) }
     }
 
-    private func head(_ r: Routine) -> some View {
-        HStack(spacing: Theme.Space.m) {
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(r.name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                if store.running == r.id {
-                    StatusLine(text: "Working", color: Theme.Palette.working)
-                } else if r.lastError != nil {
-                    StatusLine(text: "Didn't work", color: Theme.Palette.danger)
-                } else if r.enabled, let s = r.start, RoutineWatch.lacksCalendar(s) {
-                    StatusLine(text: "Needs your calendar", color: Theme.Palette.needsYou)
-                }
-            }
-            Spacer(minLength: Theme.Space.m)
-            Text(moving?.text ?? r.sideText).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
-        }
-        .opacity(r.enabled ? 1 : 0.62)
-        .frame(minHeight: RowSpace.height)
-        .contentShape(Rectangle())
+    private var status: (text: String, color: Color)? {
+        if store.running == routine.id { return ("Working", Theme.Palette.working) }
+        if routine.lastError != nil { return ("Didn't work", Theme.Palette.danger) }
+        if routine.enabled, let s = routine.start, RoutineWatch.lacksCalendar(s) { return ("Needs your calendar", Theme.Palette.needsYou) }
+        return nil
     }
 
-    private func foot(_ r: Routine) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
-            if let e = r.lastError { ErrorNotice(text: e) }
-            if let runs = r.runs, !runs.isEmpty { RunMarks(runs: runs) }
-            HStack(spacing: Theme.Space.s) {
-                Button("Run now") { run(r) }
-                    .buttonStyle(.wideMain).disabled(store.running != nil)
-                Button("Delete", role: .destructive) { desk.delete(r) }
-                    .buttonStyle(.pillQuiet).foregroundStyle(Theme.Palette.danger)
-            }
-        }
-        .padding(.bottom, Theme.Space.xl)
-    }
-
-    @ViewBuilder private func more(_ r: Routine) -> some View {
-        Button("Rename", systemImage: "pencil") { name = r.name; renaming = true }
-        if let chat = r.conversationId, HubServices.shared.store.conversation(chat) != nil {
-            Button("Open its chat", systemImage: "bubble.left") { router.push(.chat(chat)) }
-        }
-        Toggle("Use tools", systemImage: "wrench.and.screwdriver", isOn: Binding(get: { r.useTools }, set: { on in change { $0.useTools = on; if !on { $0.autoApprove = false } } }))
-        if r.useTools {
-            Toggle("Act without asking", systemImage: "bolt", isOn: Binding(get: { r.autoApprove ?? false }, set: { on in change { $0.autoApprove = on } }))
-        }
-        Button("Delete", systemImage: "trash", role: .destructive) { desk.delete(r) }
-    }
-
-    /// In its chat, where you can watch it.
-    private func run(_ r: Routine) {
-        Task {
-            var opened = false
-            let o = await RoutineRunner.run(r.id, background: false, notify: false) { chat in opened = true; router.push(.chat(chat)) }
-            if let e = o.error, !opened { AskStage.shared.say(e) }
-        }
-    }
-}
-
-struct RoutineTime: Equatable {
-    var hour: Int, minute: Int
-    var text: String { Routine.clock(hour, minute) }
-}
-
-/// "Every day at 7:00 / five stories, two lines each / and always tell me / with Qwen4 35B".
-/// Or "When my PC is on" in place of the time.
-private struct RoutineSentence: View {
-    let routine: Routine
-    @Binding var moving: RoutineTime?
-    let change: ((inout Routine) -> Void) -> Void
-    @Environment(ProviderStore.self) private var providers
-    @State private var task = ""
-    @State private var picking = false
-    @FocusState private var typing: Bool
-    @GestureState private var held = false
-    private let desk = RoutineDesk.shared
-
-    var body: some View {
-        let r = routine, isFresh = desk.fresh == r.id, isLaidOut = desk.laidOut == r.id
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            whenItRuns(r, lit: isFresh)
-            if isLaidOut { RoutineTiming(routine: r, change: change).transition(.opacity.combined(with: .offset(y: -Theme.Space.s))) }
+    private var words: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            if let e = routine.lastError { ErrorNotice(text: e) }
             TextField("What it does", text: $task, axis: .vertical)
+                .font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                 .lineLimit(1...10)
                 .focused($typing)
                 .submitLabel(.done)
-                .padding(.vertical, Theme.Space.s)
-                .frame(maxWidth: .infinity, minHeight: Part.height, alignment: .leading)
-                .overlay(alignment: .bottom) { Rectangle().fill(typing ? Theme.Palette.text : Theme.Palette.textTertiary).frame(height: 1.5) }
-                .background { Shine(isOn: isFresh, turn: 3) }
+                .frame(minHeight: Theme.Size.iconButton)
                 .accessibilityLabel("What it does")
-            Part(text: r.quiet == true ? "only when there's something new" : "and always tell me", lit: isFresh, turn: 4) { change { $0.quiet = !($0.quiet ?? false) } }
-            if r.useTools, r.autoApprove == true {
-                Part(text: "and act without asking", lit: false, turn: 0) { change { $0.autoApprove = false } }
-            }
-            HStack(spacing: Theme.Space.s) {
-                Text("with")
-                Part(text: ModelTitle.short(providers.label(r.model ?? providers.resolvedDefault())), lit: isFresh, turn: 5) { picking = true }
-            }
         }
-        .font(Theme.Typography.entry)
-        .foregroundStyle(Theme.Palette.text)
-        .padding(.bottom, Theme.Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { task = r.prompt }
-        .onChange(of: r.prompt) { _, p in if !typing { task = p } }
+        .padding(.horizontal, RowSpace.side).padding(.bottom, Theme.Space.s)
+        .onAppear { task = routine.prompt }
+        .onChange(of: routine.prompt) { _, p in if !typing { task = p } }
         .onChange(of: task) { old, new in
             // Return is done, not a new line
             if typing, new.count == old.count + 1, new.hasSuffix("\n") { task = old; typing = false }
         }
         .onChange(of: typing) { _, on in if !on { keep() } }
-        .onChange(of: held) { _, h in
-            desk.holds = h
-            guard !h else { return }
-            Task {   // the system took the finger away: the time goes back
-                try? await Task.sleep(for: .milliseconds(80))
-                if !held, moving != nil { withAnimation(Theme.Motion.quick) { moving = nil } }
-            }
-        }
-        .onDisappear { keep(); desk.holds = false }
-        .task(id: isFresh) {
-            guard isFresh else { return }
-            try? await Task.sleep(for: .seconds(2.4))
-            desk.shown(r.id)
-        }
-        .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { r.model }, set: { m in change { $0.model = m } })) }
+        .onDisappear { keep() }
     }
-
-    @ViewBuilder private func whenItRuns(_ r: Routine, lit: Bool) -> some View {
-        if let s = r.start {
-            Part(text: s.words, lit: lit, turn: 0) { layOut() }
-            if r.weekdays.count < 7 { Part(text: r.daysText.prefix(1).lowercased() + String(r.daysText.dropFirst()), lit: lit, turn: 1) { layOut() } }
-        } else {
-            Wrap(gap: Theme.Space.s) {
-                Part(text: r.daysText, lit: lit, turn: 0) { layOut() }
-                Text(r.repeatHours == nil ? "at" : "from").frame(minHeight: Part.height)
-                time(r, lit: lit)
-                if let often = r.repeatText { Part(text: often, lit: lit, turn: 2) { layOut() } }
-            }
-        }
-    }
-
-    private func layOut() { withAnimation(Theme.Motion.grow) { desk.laidOut = desk.laidOut == routine.id ? nil : routine.id } }
 
     private func keep() {
         let t = task.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -318,85 +186,91 @@ private struct RoutineSentence: View {
         }
     }
 
-    /// Up is later, down is earlier, a quarter of an hour at a time. A tap lays out days and repeats too.
-    private func time(_ r: Routine, lit: Bool) -> some View {
-        let now = moving ?? RoutineTime(hour: r.hour, minute: r.minute)
-        return PartWords(text: now.text)
-            .monospacedDigit()
-            .contentTransition(.numericText())
-            .background { Shine(isOn: lit, turn: 1) }
-            .background(Theme.Palette.selected.opacity(moving == nil ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-            .scaleEffect(moving == nil ? 1 : 1.12)
-            .highPriorityGesture(DragGesture(minimumDistance: 0).updating($held) { _, h, _ in h = true }.onChanged { g in
-                let steps = Int((-g.translation.height / 9).rounded())
-                guard moving != nil || steps != 0 else { return }
-                let t = RoutineText.move(hour: r.hour, minute: r.minute, steps: steps)
-                let next = steps == 0 ? RoutineTime(hour: r.hour, minute: r.minute) : RoutineTime(hour: t.hour, minute: t.minute)
-                guard next != moving else { return }
-                Feel.notch()
-                withAnimation(Theme.Motion.quick) { moving = next }
-            }.onEnded { g in
-                if let m = moving {
-                    change { $0.hour = m.hour; $0.minute = m.minute }
-                    withAnimation(Theme.Motion.quick) { moving = nil }
-                } else if abs(g.translation.width) < 10 { layOut() }
-            })
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Time").accessibilityValue(now.text)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAdjustableAction { way in
-                let t = RoutineText.move(hour: r.hour, minute: r.minute, steps: way == .increment ? 1 : -1)
-                change { $0.hour = t.hour; $0.minute = t.minute }
+    private var times: some View {
+        let isLaidOut = desk.laidOut == routine.id
+        return VStack(spacing: 0) {
+            Button { withAnimation(Theme.Motion.grow) { desk.laidOut = isLaidOut ? nil : routine.id } } label: {
+                RowLine(title: "When", value: routine.whenText) { RowArrow(down: isLaidOut) }
             }
-            .accessibilityAction { layOut() }
-    }
-}
-
-/// A part of the sentence that changes with a tap.
-private struct Part: View {
-    static let height = Theme.Size.iconButton
-    let text: String
-    let lit: Bool
-    let turn: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button { Feel.tick(); action() } label: { PartWords(text: text).contentTransition(.opacity) }
-            .buttonStyle(.press)
-            .background { Shine(isOn: lit, turn: turn) }
-    }
-}
-
-private struct PartWords: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .fixedSize(horizontal: false, vertical: true)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.Palette.textTertiary).frame(height: 1.5).offset(y: 3) }
-            .frame(minHeight: Part.height)
-            .contentShape(Rectangle())
-    }
-}
-
-/// What was understood lights up once, one part after another.
-private struct Shine: View {
-    let isOn: Bool
-    let turn: Int
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var glow = 0.0
-
-    var body: some View {
-        if isOn, !still {
-            RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).fill(Theme.Palette.selected)
-                .padding(.horizontal, -Theme.Space.xs)
-                .opacity(glow)
-                .task {
-                    try? await Task.sleep(for: .milliseconds(450 + turn * 130))
-                    withAnimation(.easeOut(duration: 0.3)) { glow = 1 }
-                    try? await Task.sleep(for: .milliseconds(300))
-                    withAnimation(.easeIn(duration: 0.6)) { glow = 0 }
-                }
+            .buttonStyle(RowStyle())
+            .accessibilityValue(isLaidOut ? "Open" : "Closed")
+            if isLaidOut { RoutineTiming(routine: routine, change: change).padding(.horizontal, RowSpace.side) }
         }
+    }
+
+    private var tells: some View {
+        let always = "Always", news = "Only when it’s new"
+        return Menu {
+            Picker("Tell me", selection: Binding(get: { routine.quiet ?? false }, set: { q in change { $0.quiet = q } })) {
+                Text(always).tag(false)
+                Text(news).tag(true)
+            }
+        } label: { RowLine(title: "Tell me", value: routine.quiet == true ? news : always) { RowArrow() } }
+        .menuStyle(.button).buttonStyle(RowStyle())
+    }
+
+    private var foot: some View {
+        HStack {
+            Button("Run now", systemImage: "play.fill") { run() }
+                .buttonStyle(.pillQuiet).disabled(store.running != nil).opacity(store.running == nil ? 1 : 0.4)
+            Spacer()
+            MoreMenu(of: routine.name) { more }
+        }
+        .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.m).padding(.vertical, Theme.Space.m)
+    }
+
+    @ViewBuilder private var more: some View {
+        if let chat = routine.conversationId, HubServices.shared.store.conversation(chat) != nil {
+            Button("Open its chat", systemImage: "bubble.left") { router.push(.chat(chat)) }
+        }
+        Button("Rename", systemImage: "pencil") { name = routine.name; renaming = true }
+        Divider()
+        Button("Delete", systemImage: "trash", role: .destructive) { desk.delete(routine) }
+    }
+
+    /// In its chat, where you can watch it.
+    private func run() {
+        Task {
+            var opened = false
+            let o = await RoutineRunner.run(routine.id, background: false, notify: false) { chat in opened = true; router.push(.chat(chat)) }
+            if let e = o.error, !opened { AskStage.shared.say(e) }
+        }
+    }
+}
+
+/// The first row of a routine or a night job: its name, a line under it, the arrow that unfolds the rest, and its switch.
+struct SwitchHead: View {
+    let name: String
+    let line: String
+    /// The colour of what it's doing.
+    var dot: Color? = nil
+    let isOpen: Bool
+    /// None once it's done.
+    let isOn: Binding<Bool>?
+    var isLocked = false
+    let turn: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Space.l) {
+            Button(action: turn) {
+                HStack(spacing: Theme.Space.m) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(2)
+                        if let dot { StatusLine(text: line, color: dot) } else {
+                            Text(line).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    RowArrow(down: isOpen)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityValue(isOpen ? "Open" : "Closed")
+            if let isOn { Toggle(name, isOn: isOn).labelsHidden().toggleStyle(InkSwitch()).disabled(isLocked) }
+        }
+        .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
     }
 }
 
@@ -518,33 +392,5 @@ private struct WeekdayPicker: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-    }
-}
-
-/// The last seven runs: filled when there was something, red when it didn't work.
-private struct RunMarks: View {
-    let runs: [Routine.Run]
-
-    var body: some View {
-        HStack(spacing: 7) {
-            ForEach(0..<7, id: \.self) { i in
-                let k = i - (7 - runs.count)
-                let run = runs.indices.contains(k) ? runs[k] : nil
-                let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
-                Group {
-                    if run == .news || run == .failed { shape.fill(run == .failed ? Theme.Palette.danger : Theme.Palette.text) }
-                    else { shape.strokeBorder(Theme.Palette.hairlineStrong, lineWidth: 1.6) }
-                }
-                .frame(width: 12, height: 12)
-                .opacity(run == nil ? 0.5 : 1)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(said)
-    }
-
-    private var said: String {
-        let news = runs.filter { $0 == .news }.count, failed = runs.filter { $0 == .failed }.count
-        return "Last \(runs.count) runs: \(news) with news" + (failed > 0 ? ", \(failed) didn't work" : "")
     }
 }

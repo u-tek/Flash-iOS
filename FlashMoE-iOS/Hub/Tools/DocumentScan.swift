@@ -225,7 +225,7 @@ struct ScanDocumentTool: AgentTool {
 }
 
 extension Attachment {
-    /// A scan from the tray: the PDF, with its text ready for models that can't open one.
+    /// A scan from the + menu: the PDF, with its text ready for models that can't open one.
     static func scan(_ doc: ScannedDocument) -> Attachment? {
         guard let a = AttachmentStore.save(doc.data, mimeType: "application/pdf", displayName: doc.file.lastPathComponent) else { return nil }
         let text = ScanText.joined(doc.pages, limit: 300_000)

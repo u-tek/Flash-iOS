@@ -145,7 +145,7 @@ final class Tonight {
         lengths = [:]
         began = Date()
         BackgroundRun.requestNotifications()
-        BackgroundWork.shared.begin("tonight", title: only == nil ? "Working overnight" : "Your exam")   // also keeps the screen on
+        BackgroundWork.shared.begin("tonight", title: only == nil ? "Working overnight" : "Working")   // also keeps the screen on
         night = Task {
             await Tonight.$isNight.withValue(true) { await self.run() }
             self.isRunning = false
@@ -206,7 +206,7 @@ final class Tonight {
         case .research(let q): "The overnight research is done: “\(q)”."
         case .read(let a): "“\(a.displayName)” was read overnight."
         case .learn: "The phone learned how its owner writes, overnight."
-        case .exam: "An exam for models is ready to judge."
+        case .exam: "A test of a new model is ready to judge."
         }
     }
 

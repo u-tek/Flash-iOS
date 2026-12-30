@@ -38,7 +38,7 @@ struct VideosPage: View {
         let now = current
         CreateFrame(items: maker.videos) { canvas(now) } words: { under(now) } thumb: { thumb($0, on: now) }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room.size = $0 }
-        .seesFold { room.fold = $0 }
+        .fromFold(Fold.self, flat: true, { own, _ in own }, to: { room.fold = $0 })
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if maker.isReady, !maker.isBusy {
                 VideoChips(shape: $shape, seconds: $seconds, onHelp: help).transition(.opacity.combined(with: .offset(y: 16)))
@@ -48,10 +48,8 @@ struct VideosPage: View {
         .animation(Theme.Motion.page, value: maker.videos.map(\.id))
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle(NavItem.create.title)
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: sizeClass == .regular ? .topBarTrailing : .principal) {
                 ModelTitle(label: PCVideo.model, color: maker.isBusy ? Theme.Glows.image.a : maker.isReady ? Theme.Glows.ready.a : Theme.Palette.textTertiary) {
                     stage.takeCursorOut()
                     showMenu = true
@@ -117,10 +115,11 @@ struct VideosPage: View {
             .modifier(GrowsFrom(id: v?.id ?? Self.none, space: space, radius: Theme.Radius.canvas))
             .onTapGesture { if !busy, let v { full = v } }
             .contextMenu { if !busy, let v { choices(v) } }
-            .animation(Theme.Motion.page, value: ratio(v))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(busy ? "Making the video" : v.map { "Video: \($0.title)" } ?? "No video yet")
             .accessibilityAddTraits(busy || v == nil ? .isImage : [.isImage, .isButton])
+            .overlay(alignment: .topTrailing) { if !busy, let v { MoreMenu(of: v.title, ground: .picture) { choices(v) }.padding(Theme.Space.xs) } }
+            .animation(Theme.Motion.page, value: ratio(v))
     }
 
     private static let none = UUID()
@@ -221,12 +220,6 @@ struct VideosPage: View {
             a.placeholder = "Describe a video"
             a.allowsAttachments = true
             a.photosOnly = true
-            a.actions = {
-                guard let v = current, !maker.isBusy else { return [] }
-                return [ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ VideoMaker.saveToPhotos(v) })),
-                        ComposerAction(title: "Use again", symbol: "arrow.uturn.backward", kind: .button({ again(v) })),
-                        ComposerAction(title: "Delete", symbol: "trash", kind: .button({ deleting = v }))]
-            }
             a.light = {
                 let m = VideoMaker.shared
                 if m.isBusy { return m.share.map { LightState.image($0) } ?? .loading(nil) }
@@ -286,7 +279,7 @@ private struct VideoMenu: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let pc = link.pc { PaneRow(title: PCVideo.model, dot: Theme.Palette.phoneDot, value: pc.name, selected: true) { dismiss() } }
+            if let pc = link.pc { PaneRow(title: PCVideo.model, symbol: ModelPlace.pc.symbol, value: pc.name, selected: true) { dismiss() } }
             VStack(spacing: 0) {
                 choice("Size", [(value: false, name: "Small"), (value: true, name: "Large")], large) { large = $0 }
                 choice("Quality", [(value: false, name: "Quick"), (value: true, name: "Fine")], fine) { fine = $0 }
@@ -316,6 +309,7 @@ struct VideoChoices: View {
     var body: some View {
         Button("Save to Photos", systemImage: "square.and.arrow.down") { VideoMaker.saveToPhotos(video) }
         ShareLink(item: VideoMaker.named(video)) { Label("Share", systemImage: "square.and.arrow.up") }
+        Divider()
         Button("Delete", systemImage: "trash", role: .destructive, action: delete)
     }
 }

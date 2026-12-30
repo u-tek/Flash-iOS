@@ -193,7 +193,7 @@ public struct LanguageVisit: Sendable {
             case .exercise(let name, let words, let about):
                 if !wish.cannot.isEmpty, let k = s.activity(name), k.missing(s.there).isEmpty, !k.missing(s.there.subtracting(wish.cannot)).isEmpty {
                     plan = next(s, at: now, calendar); h.step = plan?.step
-                    back.append("\(k.name) needs what they can't do now. \(plan!.step.map { "The app chose this instead: \(s.line($0))." } ?? plan!.why.words)")
+                    back.append("“\(k.name)” needs what they can't do now. \(plan!.step.map { "The app chose this instead: \(s.line($0))." } ?? plan!.why.words)")
                     continue
                 }
                 let chosen = s.step(name, words: words, about: about) ?? LanguagePlanner.next(s, wish: LanguageWish(only: [name], about: about), at: now, calendar: calendar).step

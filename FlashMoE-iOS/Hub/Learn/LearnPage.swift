@@ -1,7 +1,8 @@
 /*
- * LearnPage.swift — the page of the teacher. Folded, the board stands over her words; opened, her words are on the left half
- * and the board is on the right one, and nothing lies on the fold. Pulled down, today's sheet uncovers everything that's
- * been learned (LearnWall). She's drawn over all of it (TeacherView) and goes where the desk sends her.
+ * LearnPage.swift — the page of the teacher. The language is its title, with a menu; under it all the exercises (LearnList) and
+ * everything that's been learned (LearnWall). Folded, the board stands over her words; opened, her words are on the left half
+ * and the board is on the right one, and nothing lies on the fold. She's drawn over all of it (TeacherView) and goes where the
+ * desk sends her.
  */
 
 import HubKit
@@ -10,6 +11,7 @@ import SwiftUI
 struct LearnPage: View {
     @Environment(\.crease) private var crease
     @Environment(\.fold) private var fold
+    @Environment(\.roomForSources) private var room
     @Environment(AppRouter.self) private var router
     @State private var desk = LearnDesk.shared
     @State private var store = LearnStore.shared
@@ -17,8 +19,8 @@ struct LearnPage: View {
     @State private var dictation = Dictation.shared
     @State private var ask = AskStage.shared.model(for: .learn)
     @State private var spots = LearnSpots()
-    /// How far a finger has the sheet away from where it was.
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.3))) private var pull: CGFloat = 0
+    /// The list of the exercises is open.
+    @State private var isChoosing = false
     @State private var talkHeight: CGFloat = 60
     /// The microphone wrote what's in the box.
     @State private var wasSpoken = false
@@ -26,23 +28,12 @@ struct LearnPage: View {
     @State private var draft = ""
 
     var body: some View {
-        GeometryReader { g in page(LearnRoom(g, fold, crease)) }
+        GeometryReader { g in page(LearnRoom(g, fold, crease, head: spots.frames["head"]?.maxY)) }
             .roomForAskBox(desk.hasAsk)
             .background { LearnLook.sheet.ignoresSafeArea() }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let other {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { desk.pick(other) } label: { LearnMark(side: 28, pack: other) }.accessibilityLabel("\(LearnLook.name(other)), \(other.name)")
-                    }
-                }
-                if desk.pack != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { stage.takeCursorOut(); router.open(.learnAbout, in: .learn) } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
-                    }
-                }
-            }
+            .toolbar(room ? .hidden : .automatic, for: .navigationBar)
             .onAppear { fill(); desk.open() }
             .onDisappear { desk.leave() }
             .onChange(of: "\(desk.prompt) \(desk.study != nil)") { fill() }
@@ -55,30 +46,21 @@ struct LearnPage: View {
             }
     }
 
-    /// The teacher of the language that was learned last beside this one.
-    private var other: LanguagePack? { desk.pack.flatMap { p in store.begun.last { $0 != p.id }.flatMap { LanguagePacks.pack($0) } } }
-
     // MARK: the parts
 
     private func page(_ r: LearnRoom) -> some View {
-        let isDown = desk.isDown, y = min(r.travel, max(0, (isDown ? r.travel : 0) + pull)), part = r.travel > 0 ? Double(y / r.travel) : 0
-        let find = LearnFind(isDown ? ask.text : "")
-        return ZStack(alignment: .topLeading) {
-            behind(r, part, find)
-            sheet(r, part).offset(y: y)
-            if r.isWide {
-                if let e = desk.exercise, e.spans {
-                    e.both(LearnSpan(size: r.size, edge: r.edge, left: r.left, right: r.right, talk: (spots.frames["said"]?.height ?? 40) + (desk.you.isEmpty ? 0 : 34) + Theme.Space.m))
-                        .frame(width: r.size.width, height: r.size.height, alignment: .topLeading)
-                        .opacity(1 - min(1, part * 1.6))
-                        .allowsHitTesting(part == 0)
-                        .accessibilityHidden(part > 0)
-                }
-                right(r, part, find)
-                    .frame(width: r.size.width - r.right, height: r.size.height - r.top)
-                    .offset(x: r.right, y: r.top)
+        ZStack(alignment: .topLeading) {
+            Group {
+                if r.isWide { opened(r) } else { folded(r) }
+                TeacherView(desk: desk, spots: spots, size: r.size, seat: seat(r), board: spots.frames["board"] ?? CGRect(x: 0, y: r.edge, width: r.size.width, height: 300))
             }
-            TeacherView(desk: desk, spots: spots, size: r.size, seat: seat(r), edge: r.edge + y, board: spots.frames["board"] ?? CGRect(x: 0, y: r.edge, width: r.size.width, height: 300))
+            .opacity(desk.isDown ? 0 : 1)
+            .allowsHitTesting(!desk.isDown)
+            .accessibilityHidden(desk.isDown)
+            if desk.isDown { wall(r, LearnFind(ask.text)).transition(.opacity) }
+            head
+                .frame(width: r.isWide ? r.left : r.size.width, alignment: .leading)
+                .offset(y: r.start)
         }
         .frame(width: r.size.width, height: r.size.height, alignment: .topLeading)
         .coordinateSpace(.named(LearnSpots.space))
@@ -93,70 +75,61 @@ struct LearnPage: View {
         return CGRect(x: f.minX, y: f.minY, width: side, height: side)
     }
 
-    /// The day before, over the edge of the sheet, and all of it once the sheet is down.
-    private func behind(_ r: LearnRoom, _ part: Double, _ find: LearnFind) -> some View {
+    // MARK: the title, and what's behind it
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            if let p = desk.pack {
+                Menu { languages(p) } label: {
+                    HStack(spacing: Theme.Space.m) {
+                        Text(p.name).font(Theme.Typography.pageTitle).lineLimit(1).minimumScaleFactor(0.7)
+                        Image(systemName: "chevron.down").font(Theme.Typography.heading)
+                    }
+                    .foregroundStyle(Theme.Palette.text)
+                    .frame(minHeight: Theme.Size.iconButton)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(.isHeader)
+                Wrap(gap: Theme.Space.s) {
+                    Button("Exercises", systemImage: "rectangle.on.rectangle") { stage.takeCursorOut(); isChoosing = true }
+                        .buttonStyle(.pillQuiet)
+                        .popover(isPresented: $isChoosing) { LearnList(desk: desk).presentationCompactAdaptation(.popover) }
+                    Button("Words", systemImage: "text.alignleft") { withAnimation(Theme.Motion.page) { desk.isDown.toggle() } }
+                        .buttonStyle(PillButtonStyle(main: desk.isDown))
+                        .accessibilityAddTraits(desk.isDown ? .isSelected : [])
+                }
+                .opacity(desk.hasAsk ? 1 : 0)
+                .disabled(!desk.hasAsk)
+                .accessibilityHidden(!desk.hasAsk)
+            }
+        }
+        .learnSpot("head")
+        .placeEdges()
+    }
+
+    /// The ones somebody began with, and this one.
+    @ViewBuilder private func languages(_ now: LanguagePack) -> some View {
+        ForEach((store.begun + (store.begun.contains(now.id) ? [] : [now.id])).compactMap { LanguagePacks.pack($0) }) { p in
+            Toggle(p.name, isOn: Binding(get: { p.id == now.id }, set: { _ in if p.id != now.id { desk.pick(p) } }))
+        }
+        Divider()
+        Button("Add a language", systemImage: "plus") { stage.takeCursorOut(); desk.change() }
+        Button("Settings", systemImage: "gearshape") { stage.takeCursorOut(); router.open(.learnAbout, in: .learn) }
+    }
+
+    /// Everything that was learned: the days, and on the other half of the open phone the page of all the words.
+    private func wall(_ r: LearnRoom, _ find: LearnFind) -> some View {
         ZStack(alignment: .topLeading) {
-            LearnLook.ground.mask {
-                if r.isWide { LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) } else { Color.black }
-            }
-            if part > 0 {
-                LearnWall(desk: desk, find: find, shows: r.isWide ? .days : .both, top: r.top, bottom: r.lip)
-                    .opacity(min(1, part * 2))
-            }
-            if part < 1 {
-                LearnLast(days: store.days, pack: desk.pack)
-                    .padding(.leading, r.top > r.strip ? 66 : Theme.Space.page)
-                    .frame(height: r.strip).offset(y: r.edge - r.strip)
-                    .opacity(1 - min(1, part * 4))
-            }
+            LearnWall(desk: desk, find: find, shows: r.isWide ? .days : .both).frame(width: r.isWide ? r.left : r.size.width)
+            if r.isWide { LearnWall(desk: desk, find: find, shows: .words).frame(width: r.size.width - r.right).offset(x: r.right) }
         }
-        .frame(width: r.isWide ? r.left : r.size.width, height: r.size.height)
-        .contentShape(Rectangle())
-    }
-
-    private func sheet(_ r: LearnRoom, _ part: Double) -> some View {
-        VStack(spacing: 0) {
-            Capsule().fill(Theme.Palette.textTertiary).frame(width: 40, height: 5)
-                .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30)
-                .contentShape(Rectangle().inset(by: -7))
-                .onTapGesture { if canPull { withAnimation(Theme.Motion.page) { desk.isDown.toggle() } } }
-                .gesture(drag, including: canPull ? .all : .subviews)
-                .accessibilityElement()
-                .accessibilityLabel(desk.isDown ? "Today" : "Everything learned")
-                .accessibilityAddTraits(.isButton)
-                .opacity(canPull ? 1 : 0)
-            Group {
-                if r.isWide { left(r) } else { all(r) }
-            }
-            .opacity(1 - min(1, part * 1.6))
-            .allowsHitTesting(part == 0)
-            .accessibilityHidden(part > 0)
-        }
-        .frame(width: r.isWide ? r.left : r.size.width, height: r.size.height - r.edge)
-        .background(alignment: .top) {
-            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: r.isWide ? 0 : 30, style: .continuous).fill(LearnLook.sheet)
-                .frame(height: r.size.height + 400)
-                .contentShape(Rectangle())
-                .gesture(drag, including: canPull && desk.isDown ? .all : .subviews)
-        }
+        .frame(height: r.size.height - r.edge)
         .offset(y: r.edge)
-    }
-
-    /// There's something under it.
-    private var canPull: Bool { desk.study != nil }
-
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($pull) { v, s, _ in s = v.translation.height }
-            .onEnded { v in
-                let by = abs(v.predictedEndTranslation.height) > abs(v.translation.height) ? v.predictedEndTranslation.height : v.translation.height
-                if desk.isDown ? by < -70 : by > 70 { Feel.tick(); withAnimation(Theme.Motion.page) { desk.isDown.toggle() } }
-            }
     }
 
     // MARK: folded
 
-    private func all(_ r: LearnRoom) -> some View {
+    private func folded(_ r: LearnRoom) -> some View {
         VStack(spacing: 0) {
             board(r)
                 .frame(maxWidth: .infinity, maxHeight: r.upper ?? .infinity)
@@ -168,16 +141,27 @@ struct LearnPage: View {
             .padding(.horizontal, Theme.Space.page)
             .padding(.vertical, Theme.Space.m)
         }
+        .frame(width: r.size.width, height: r.size.height - r.edge)
+        .offset(y: r.edge)
     }
 
     // MARK: opened
+
+    @ViewBuilder private func opened(_ r: LearnRoom) -> some View {
+        left(r).frame(width: r.left, height: r.size.height - r.edge).offset(y: r.edge)
+        if let e = desk.exercise, e.spans {
+            e.both(LearnSpan(size: r.size, edge: r.edge, left: r.left, right: r.right, talk: (spots.frames["said"]?.height ?? 40) + (desk.you.isEmpty ? 0 : 34) + Theme.Space.m))
+                .frame(width: r.size.width, height: r.size.height, alignment: .topLeading)
+        }
+        right(r).frame(width: r.size.width - r.right, height: r.size.height - r.edge).offset(x: r.right, y: r.edge)
+    }
 
     private func left(_ r: LearnRoom) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
             talk(r)
         }
-        .padding(.horizontal, Theme.Space.page)
+        .placeEdges()
         .padding(.bottom, Theme.Space.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .overlay(alignment: .topLeading) {
@@ -185,7 +169,7 @@ struct LearnPage: View {
             if let t = desk.big, LearnGlyphs.isApart(t, desk.pack, LearnPlace(isWide: true)), let w = spots.frames["word"] {
                 LearnGlyphs(text: String(t.prefix(1)), place: LearnPlace(isWide: true), most: LearnGlyphs.half)
                     .frame(width: r.left, height: w.height)
-                    .offset(y: w.minY - r.edge - 30)
+                    .offset(y: w.minY - r.edge)
                     .opacity(desk.exercise?.faint ?? 1)
                     .accessibilityHidden(true)
                     .transition(.opacity)
@@ -196,22 +180,14 @@ struct LearnPage: View {
     }
 
     /// What her words leave of the left half: lines that run along have all of it.
-    private var under: CGFloat { desk.exercise is LearnLesson || desk.exercise is LearnReplay ? min(330, max(150, talkHeight + 64)) : 330 }
+    private var under: CGFloat { min(330, max(desk.exercise is LearnLesson || desk.exercise is LearnReplay ? 150 : 240, talkHeight + 64)) }
 
-    private func right(_ r: LearnRoom, _ part: Double, _ find: LearnFind) -> some View {
-        ZStack {
-            VStack(spacing: 0) {
-                board(r).frame(maxWidth: .infinity, maxHeight: .infinity)
-                HStack { Spacer(minLength: 0); if desk.canGoOn { arrow } }
-                    .frame(height: Theme.Size.iconButton)
-                    .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
-            }
-            .opacity(1 - min(1, part * 1.6))
-            .allowsHitTesting(part == 0)
-            .accessibilityHidden(part > 0)
-            if part > 0 {
-                LearnWall(desk: desk, find: find, shows: .words, top: 0, bottom: 0).opacity(max(0, part * 1.6 - 0.6))
-            }
+    private func right(_ r: LearnRoom) -> some View {
+        VStack(spacing: 0) {
+            board(r).frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack { Spacer(minLength: 0); if desk.canGoOn { arrow } }
+                .frame(height: Theme.Size.iconButton)
+                .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
         }
     }
 
@@ -254,7 +230,7 @@ struct LearnPage: View {
     }
 
     private func talk(_ r: LearnRoom) -> some View {
-        let most = r.isWide ? max(120, r.size.height - r.edge - 70) : max(90, (r.size.height - r.edge) * 0.46)
+        let most = r.isWide ? max(120, r.size.height - r.edge - 40) : max(90, (r.size.height - r.edge) * 0.46)
         return ScrollView {
             LearnTalk(desk: desk, isWide: r.isWide)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -316,33 +292,75 @@ struct LearnPage: View {
 /// How the page is laid out: everything counts from the upper left corner of the screen.
 private struct LearnRoom {
     let size: CGSize
-    /// What the bar at the top covers.
-    let top: CGFloat
+    /// What the bar at the top covers, and where the title begins under it.
+    let top: CGFloat, start: CGFloat
     let isWide: Bool
     /// The middle, and where the halves end and begin beside the fold.
     let mid: CGFloat, left: CGFloat, right: CGFloat
-    /// The upper edge of the sheet, and how much of the day before is to be seen over it.
+    /// Where the page goes on under the title and its buttons.
     let edge: CGFloat
-    let strip: CGFloat = 40
-    /// What stays of the sheet when it's down, and how far it goes.
-    let lip: CGFloat = 46
-    let travel: CGFloat
     /// The phone stands like a laptop: the board has the upper half.
     let upper: CGFloat?
 
-    init(_ g: GeometryProxy, _ fold: Fold, _ crease: Fold) {
+    /// `head`: where the title and its buttons end, once they're there.
+    init(_ g: GeometryProxy, _ fold: Fold, _ crease: Fold, head: CGFloat?) {
         let top = g.safeAreaInsets.top, size = CGSize(width: g.size.width, height: g.size.height + top)
         let line = g.sees(crease), bent = g.sees(fold)
         self.top = top; self.size = size
+        start = max(top, Theme.Space.xl)
         isWide = size.width > 640 && size.width > size.height
         let isBook = line.way == .book && line.frame.midX > 260 && size.width - line.frame.midX > 260
         mid = isBook ? line.frame.midX : (size.width / 2).rounded()
         let half: CGFloat = isBook ? line.frame.width / 2 : 0
         left = mid - half; right = mid + half
-        edge = max(top, strip)
-        travel = max(0, size.height - edge - lip)
-        let over = bent.way == .laptop ? bent.frame.minY + top - edge - 30 : 0
+        edge = (head ?? start + 2 * Theme.Size.iconButton) + Theme.Space.s
+        let over = bent.way == .laptop ? bent.frame.minY + top - edge : 0
         upper = !isWide && over > 160 ? over : nil
+    }
+}
+
+// MARK: - all the exercises
+
+/// In their four groups, two beside each other where there's room. What can't be done now is dim.
+private struct LearnList: View {
+    let desk: LearnDesk
+    @State private var height: CGFloat = 480
+    @ScaledMetric private var least: CGFloat = 150
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let groups = LearnExercises.groups.map { $0.filter { desk.can($0) != nil } }.filter { !$0.isEmpty }
+        ScrollView {
+            VStack(spacing: Theme.Space.xs) {
+                ForEach(groups, id: \.self) { g in
+                    if g != groups.first { Hairline().padding(.horizontal, Theme.Space.l) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: 0)], spacing: 0) {
+                        ForEach(g, id: \.self) { row($0) }
+                    }
+                }
+            }
+            .padding(Theme.Space.s)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(idealWidth: 400, maxWidth: 400)
+        .frame(idealHeight: height, maxHeight: height)
+    }
+
+    private func row(_ id: String) -> some View {
+        let can = desk.can(id) == true
+        return Button { dismiss(); desk.start(id) } label: {
+            HStack(spacing: Theme.Space.m) {
+                Image(systemName: LearnExercises.symbol(id)).font(.system(size: 16)).foregroundStyle(Theme.Palette.textSecondary).frame(width: 22)
+                Text(LearnExercises.name(id) ?? id).font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.leading, Theme.Space.m)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .disabled(!can)
+        .opacity(can ? 1 : 0.4)
     }
 }
 

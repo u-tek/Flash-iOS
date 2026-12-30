@@ -12,6 +12,8 @@ struct HomeRow: View {
     let symbol: String
     let title: String
     let line: String
+    /// a chat's last word, as in the list of chats
+    var time: Date?
     var dot: Color?
     /// how far it is, for work that's going on
     var progress: Double?
@@ -29,23 +31,26 @@ struct HomeRow: View {
         HStack(spacing: Theme.Space.m) {
             Button(action: open) {
                 HStack(spacing: Theme.Space.m + 3) {
-                    ListTile(symbol: symbol, strong: dot != nil)
+                    ListTile(symbol: symbol, strong: dot != nil, round: time != nil)
                         .overlay { if let progress { StateRing(progress: progress) } }
                         .overlay(alignment: .topTrailing) {
                             if let dot {
                                 Circle().fill(dot).frame(width: 12, height: 12)
                                     .overlay { Circle().stroke(Theme.Palette.background, lineWidth: 3) }
-                                    .offset(x: 4, y: -4)
+                                    .offset(x: time == nil ? 4 : 0, y: time == nil ? -4 : 0)
                             }
                         }
                     VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                        Text(title).font(Theme.Typography.rowTitle.weight(dot == nil ? .medium : .semibold)).foregroundStyle(Theme.Palette.text)
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                            Text(title).font(Theme.Typography.rowTitle.weight(dot == nil ? .medium : .semibold)).foregroundStyle(Theme.Palette.text)
+                            Spacer(minLength: 0)
+                            if let time { Text(Inbox.when(time)).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textTertiary).fixedSize() }
+                        }
                         Text(line).font(Theme.Typography.line).monospacedDigit()
                             .foregroundStyle(dot == nil ? Theme.Palette.textSecondary : Theme.Palette.text)
                             .contentTransition(.numericText())
                     }
                     .lineLimit(1)
-                    Spacer(minLength: 0)
                 }
                 .padding(.vertical, Theme.Space.m)
                 .contentShape(Rectangle())
@@ -74,7 +79,6 @@ struct NextTiles: View {
                 ForEach(things) { t in
                     NextTile(thing: t, shelf: shelf, isBusy: busy == t.id) { tap(t) }
                         .background { if case .loose(let id) = t.kind, LooseEndDesk.shared.staysHere(id) { SealedMark() } }
-                        .contextMenu { Button("Put away", systemImage: "eye.slash") { shelf.putAway(t) } }
                         .transition(.scale(scale: 0.86).combined(with: .opacity))
                 }
             }
@@ -93,81 +97,55 @@ private struct NextTile: View {
     let shelf: HomeShelf
     let isBusy: Bool
     let tap: () -> Void
+    @ScaledMetric(relativeTo: .headline) private var width: CGFloat = 136
 
     var body: some View {
         Button(action: tap) {
-            VStack(alignment: .leading, spacing: 0) {
-                look.frame(height: 58, alignment: .leading)
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                look.frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tileSmall, style: .continuous))
+                    .accessibilityHidden(true)
                 Spacer(minLength: 0)
                 Text(thing.name).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
                     .lineLimit(thing.detail.isEmpty ? 2 : 1).multilineTextAlignment(.leading)
                 if !thing.detail.isEmpty { Text(thing.detail).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
             }
-            .padding(Theme.Space.m + 3)
-            .frame(width: 142, height: 128, alignment: .leading)
-            .background(Theme.Palette.surface)
-            .overlay(alignment: .topTrailing) { if isBusy { ProgressView().controlSize(.small).padding(Theme.Space.l) } }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+            .padding(Theme.Space.l)
+            .frame(width: width, height: width * 0.9, alignment: .leading)
+            .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
         }
         .buttonStyle(.press)
         .disabled(isBusy)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(thing.detail.isEmpty ? thing.name : "\(thing.name), \(thing.detail)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Put away") { shelf.putAway(thing) }
-    }
-
-    @ViewBuilder private var look: some View {
-        switch thing.kind {
-        case .shot:
-            Group {
-                if let i = shelf.shot { Image(uiImage: i).resizable().scaledToFill() } else { Theme.Palette.surfaceStrong }
-            }
-            .frame(width: 44, height: 62)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.Palette.hairline) }
-            .shadow(color: .black.opacity(0.24), radius: 8, y: 6)
-            .rotationEffect(.degrees(-5))
-            .padding(.leading, Theme.Space.xs)
-        case .event(_, let starts):
-            VStack(spacing: 0) {
-                Text(starts, format: .dateTime.weekday(.abbreviated)).font(Theme.Typography.tiny.weight(.semibold)).foregroundStyle(Theme.Palette.danger)
-                Text(starts, format: .dateTime.day()).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text)
-            }
-            .frame(width: 52, height: 56)
-            .background(Theme.Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: Theme.Radius.tileSmall, style: .continuous))
-        case .picture:
-            if let p = shelf.picture {
-                FilePicture(file: AttachmentStore.url(p), side: 58)
-                    .frame(width: 58, height: 58)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
-            } else { symbol("photo") }
-        case .journal:
-            // the last seven days; today's is still open
-            HStack(spacing: 5) {
-                ForEach(Array(shelf.week.enumerated()), id: \.offset) { i, wrote in
-                    let square = RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    square.fill(Theme.Palette.text.opacity(wrote ? 0.85 : i == 6 ? 0 : 0.14))
-                        .overlay { if i == 6, !wrote { square.strokeBorder(Theme.Palette.text, lineWidth: 1.5) } }
-                        .frame(width: 12, height: 12)
-                }
-            }
-        case .link: symbol("link")
-        case .tonight: symbol("moon")
-        case .loose: symbol("checklist")
-        case .quiz: symbol("questionmark.square")
-        case .askPhoto: symbol("photo")
-        case .makePicture: symbol("paintbrush.pointed")
-        case .companion: symbol("person")
-        case .importChats: symbol("square.and.arrow.down")
+        .overlay(alignment: .topTrailing) {
+            if isBusy { ProgressView().controlSize(.small).frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton) }
+            else { CrossButton(label: "Hide \(thing.name)", quiet: true) { shelf.putAway(thing) } }
         }
     }
 
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 21)).foregroundStyle(Theme.Palette.text)
-            .frame(width: 48, height: 48)
-            .background(Theme.Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: Theme.Radius.tileSmall, style: .continuous))
+    @ViewBuilder private var look: some View {
+        if case .shot = thing.kind, let i = shelf.shot { Image(uiImage: i).resizable().scaledToFill() }
+        else if case .picture = thing.kind, let p = shelf.picture { FilePicture(file: AttachmentStore.url(p), side: 44) }
+        else {
+            Image(systemName: symbol).font(.system(size: 21)).foregroundStyle(Theme.Palette.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.Palette.surfaceStrong)
+        }
+    }
+
+    private var symbol: String {
+        switch thing.kind {
+        case .shot: "camera.viewfinder"
+        case .event: "calendar"
+        case .picture, .askPhoto: "photo"
+        case .journal: NavItem.journal.symbol
+        case .link: "link"
+        case .tonight: NavItem.tonight.symbol
+        case .loose: "checklist"
+        case .quiz: "questionmark.circle"
+        case .makePicture: NavItem.create.symbol
+        case .companion: NavItem.companions.symbol
+        case .importChats: "square.and.arrow.down"
+        }
     }
 }
 
@@ -183,7 +161,7 @@ struct TypedFinds: View {
     /// The nearest four, at once: nothing here reads the chats themselves.
     @MainActor static func find(_ typed: String, _ store: ConversationStore, _ router: AppRouter) -> [Found] {
         guard let q = NextThings.maybeAName(typed) else { return [] }
-        var out = NavItem.places.filter { starts($0.title, q) }.map { p in
+        var out = NavItem.all.filter { starts($0.title, q) }.map { p in
             Found(id: "p \(p.title)", title: p.title, detail: "Go to", symbol: p.symbol) { router.open(p.page) }
         }
         out += SettingsIndex.find(q, in: SettingsDesk.shared.entries, limit: 2).map { e in

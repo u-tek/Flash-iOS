@@ -1,6 +1,6 @@
 /*
- * OwnRows.swift — a computer or an account of yours as one row that unfolds: its name and
- * address, what it lets in, and what can be done with it. They're added in AddSheet.swift.
+ * OwnRows.swift — what can be changed about an account of yours, its models, and a row that's
+ * typed in. Accounts are added in AddSheet.swift.
  */
 
 import SwiftUI
@@ -37,71 +37,6 @@ struct TypedRow: View {
     private func done() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t != value { save(t) }
-    }
-}
-
-struct ComputerRow: View {
-    let host: SSHHost
-    let changed: () -> Void
-    @Environment(AppRouter.self) private var router
-    @State private var isLooking = false
-    @State private var found: String?
-
-    var body: some View {
-        UnfoldRow(id: "computer.\(host.id.uuidString)", title: host.name, value: "\(host.user)@\(host.host)") {
-            GoRow(title: "Console") { router.push(.console(host.id)) }
-            TypedRow(title: "Name", value: host.name) { n in if !n.isEmpty { change { $0.name = n } } }
-            TypedRow(title: "Address", value: host.port == 22 ? host.host : "\(host.host):\(host.port)", keys: .URL) { a in
-                guard let c = AddingThings.computer(a) else { return }
-                change { h in
-                    if h.host != c.host { h.hostKey = nil }   // another computer
-                    h.host = c.host; h.port = c.port ?? 22
-                    if let u = c.user { h.user = u }
-                }
-            }
-            TypedRow(title: "User", value: host.user, keys: .asciiCapable) { u in if !u.isEmpty { change { $0.user = u } } }
-            ToggleRow(title: "Use this iPhone’s key", isOn: Binding(get: { host.useKey }, set: { on in change { $0.useKey = on } }))
-            if !host.useKey { SecretField(prompt: "Password", account: host.passwordAccount).padding(.top, Theme.Space.s) }
-            Button { find() } label: {
-                RowLine(title: "Find servers again", value: found) { if isLooking { ProgressView() } }
-            }
-            .buttonStyle(RowStyle()).disabled(isLooking)
-            if host.hostKey != nil { ActRow(title: "Forget its identity") { change { $0.hostKey = nil } } }
-            ActRow(title: "Remove", danger: true, action: remove)
-        }
-    }
-
-    private func change(_ how: (inout SSHHost) -> Void) {
-        guard var h = SSHHosts.all.first(where: { $0.id == host.id }) else { return }   // it was removed
-        how(&h)
-        SSHHosts.update(h)
-        changed()
-    }
-
-    private func find() {
-        isLooking = true
-        withAnimation(Theme.Motion.quick) { found = nil }
-        Task {
-            let all = await ComputerFinds.look(host)
-            isLooking = false
-            ComputerFinds.add(all)
-            withAnimation(Theme.Motion.quick) { found = all.isEmpty ? "Nothing new" : nil }
-            if !all.isEmpty {
-                let changed = changed
-                AskStage.shared.say(all.count == 1 ? "\(all[0].title) added" : "\(all.count) servers added") { ComputerFinds.remove(all); changed() }
-                changed()
-            }
-        }
-    }
-
-    private func remove() {
-        let gone = host, password = Keychain.get(host.passwordAccount), changed = changed
-        withAnimation(Theme.Motion.pane) { SSHHosts.remove(gone.id); changed() }
-        AskStage.shared.say("\(gone.name) removed") {
-            Keychain.set(password, for: gone.passwordAccount)
-            SSHHosts.update(gone)
-            changed()
-        }
     }
 }
 

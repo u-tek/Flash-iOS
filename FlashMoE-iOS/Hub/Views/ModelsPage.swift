@@ -1,9 +1,9 @@
 /*
- * ModelsPage.swift — every model in one list: on this phone, recommended, popular, and what a
+ * ModelsPage.swift — every model in one list: on this iPhone, recommended, popular, and what a
  * search finds on Hugging Face, with how fast each writes here (or on your PC). A row unfolds
- * to the rest of it. Under them the PC, the accounts and the settings about models. As a sheet
- * (`ModelsSheet`) it's also where a chat's model is picked. What's in the lists is
- * Hub/Store/ModelShelf.swift; the rows are ModelRows.swift.
+ * to the rest of it. As a sheet (`ModelsSheet`) it's also where a chat's model is picked, with
+ * the PC's and the accounts'. What's in the lists is Hub/Store/ModelShelf.swift; the rows are
+ * ModelRows.swift.
  */
 
 import SwiftUI
@@ -36,8 +36,7 @@ struct ModelsPage: View {
     private let selection: Binding<ModelRef?>?
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.isModelsSheet) private var isSheet
-    /// picked for a sealed chat
+    /// picked for a private chat
     @Environment(\.isSealed) private var isSealed
     @State private var query = ""
     @FocusState private var typing: Bool
@@ -48,7 +47,7 @@ struct ModelsPage: View {
     @State private var onPC = false
     /// the accounts, over this page when it's a sheet itself
     @State private var accountsOpen = false
-    /// what is being added: an account, the PC
+    /// the PC is being added
     @State private var adding: AddKind?
     /// lists that are open to the end: a group's title, or an account's id
     @State private var whole: Set<String> = []
@@ -99,7 +98,7 @@ struct ModelsPage: View {
 
     var body: some View {
         let f = facts
-        SettingsPage(title: "Models") {
+        SettingsPage(title: SettingEntry.Page.every.name) {
             top
             mine(f)
             if !picks, words.isEmpty { songs }
@@ -114,7 +113,7 @@ struct ModelsPage: View {
                 if let p = shelf.problem { ErrorNotice(text: p).padding(.leading, Theme.Space.s) }
                 if isBare(f) { Text("Nothing for “\(words)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).padding(.leading, Theme.Space.s) }
             }
-            settings
+            if words.isEmpty { more }
         }
         .animation(Theme.Motion.pane, value: order)
         .animation(Theme.Motion.pane, value: use)
@@ -178,7 +177,7 @@ struct ModelsPage: View {
                         Image(systemName: "arrow.up.arrow.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
                     }
                     .font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
-                    .frame(width: 128, height: Theme.Size.seg)
+                    .padding(.horizontal, Theme.Space.l).frame(minWidth: 128, minHeight: Theme.Size.iconButton)
                     .background(Theme.Palette.surface, in: Pill())
                     .contentShape(Pill())
                 }
@@ -194,7 +193,7 @@ struct ModelsPage: View {
         let all = sorted(shelf.here, f)
         return Group {
             if !all.isEmpty || words.isEmpty {
-                RowGroup(title: "On this phone") {
+                RowGroup(title: "On this iPhone") {
                     ForEach(all) { row($0, f) }
                     if words.isEmpty { StorageLine(models: shelf.here.compactMap { m in m.folder.map { (id: m.id, bytes: $0.sizeBytes) } }, free: shelf.device.freeDiskBytes) }
                 }
@@ -258,7 +257,7 @@ struct ModelsPage: View {
     private func lanes(_ m: ModelItem, _ f: Facts) -> [(name: String, speed: String)] {
         guard let there = speedThere(m, f), let name = pc.pc?.name else { return [] }
         var all: [(name: String, speed: String)] = []
-        if let here = m.listing.speed { all.append((name: "On this phone", speed: "\(m.fit?.measured == true ? "" : "~")\(ModelFit.formatSpeed(here)) tok/s")) }
+        if let here = m.listing.speed { all.append((name: "On this iPhone", speed: "\(m.fit?.measured == true ? "" : "~")\(ModelFit.formatSpeed(here)) tok/s")) }
         all.append((name: name, speed: "~\(ModelFit.formatSpeed(there)) tok/s"))
         return all
     }
@@ -321,12 +320,17 @@ struct ModelsPage: View {
     private func cloudRow(_ r: ModelRef, _ name: String, _ detail: String?) -> some View {
         let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false, exam = ExamStore.shared.round(of: r)
         let line = [exam?.resultWithSpeed.map { "Won \($0)" }, detail].compactMap { $0 }.joined(separator: ", ")
-        return PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
-            .padding(.vertical, Theme.Space.xs)
-            .contextMenu {
-                Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
-                Button(exam == nil ? "Examine" : SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
-            }
+        return HStack(spacing: 0) {
+            PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
+            MoreMenu(of: name) { menu(r) }.padding(.trailing, Theme.Space.s)
+        }
+        .padding(.vertical, Theme.Space.xs)
+        .contextMenu { menu(r) }
+    }
+
+    @ViewBuilder private func menu(_ r: ModelRef) -> some View {
+        Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
+        Button(SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
     }
 
     /// Starred ones and the one in use first.
@@ -337,27 +341,22 @@ struct ModelsPage: View {
 
     private func isTop(_ p: ProviderConfig, _ m: String) -> Bool { p.favoriteModels.contains(m) || current == ModelRef(providerId: p.id, model: m) }
 
-    // MARK: the settings
+    // MARK: what else there is
 
-    @ViewBuilder private var settings: some View {
-        if words.isEmpty {
-            RowGroup(title: "Your PC") { PCRows(pair: { adding = .pair }, goes: !picks) }
-            RowGroup(title: "Accounts") { AccountsRow { accountsOpen = true } }
+    @ViewBuilder private var more: some View {
+        if picks {
             RowGroup {
-                GoRow(title: SettingsDesk.name("model.exam")) {
-                    if isSheet { dismiss() }
-                    let router = HubServices.shared.router
-                    if router.path.last != .exam { router.push(.exam) }
-                }
-                .setting("model.exam")
+                if pc.pc == nil { ActRow(title: "Pair with your PC", symbol: "qrcode.viewfinder") { adding = .pair } }
+                ActRow(title: "Connect an account", symbol: "plus") { accountsOpen = true }
+            }
+        }
+        let why = AppleIntelligence.unavailableReason
+        if MemoryRoom.canGrow || why != nil {
+            RowGroup {
                 if MemoryRoom.canGrow {
-                    SwitchRow(id: "model.memory")
-                    TimelineView(.periodic(from: .now, by: 3)) { _ in
-                        RowLine(title: "Game Mode", value: gameMode)
-                    }
+                    TimelineView(.periodic(from: .now, by: 3)) { _ in RowLine(title: "Game Mode", value: gameMode) }
                 }
-                SwitchRow(id: "model.cellular")
-                if let why = AppleIntelligence.unavailableReason {
+                if let why {
                     RowLine(title: SettingsDesk.name("model.apple"), value: "Off").setting("model.apple")
                     ErrorNotice(text: why).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
                 }
@@ -376,23 +375,6 @@ struct ModelsPage: View {
         guard let id else { return }
         if id.hasPrefix("local.") { open = String(id.dropFirst(6)) }
         if id == "model.context" { open = shelf.here.first { $0.local != nil }?.id ?? providers.localModels.first?.key }
-    }
-}
-
-/// Leads to the accounts, with the logos of those there are.
-private struct AccountsRow: View {
-    let open: () -> Void
-    @Environment(ProviderStore.self) private var providers
-
-    var body: some View {
-        let brands = providers.cloudProviders.filter { !PCLink.shared.isPC($0.id) }.compactMap { Brand.of($0.knownService) }
-        Button(action: open) {
-            RowLine(title: brands.isEmpty ? "Connect an account" : "Accounts") {
-                HStack(spacing: -Theme.Space.s) { ForEach(Array(brands.prefix(5).enumerated()), id: \.offset) { _, b in BrandIcon(brand: b, size: 30) } }
-                RowArrow()
-            }
-        }
-        .buttonStyle(RowStyle())
     }
 }
 
@@ -452,7 +434,7 @@ struct ComingRow: View {
             HomeRow(symbol: "arrow.down", title: downloads.activeName.map(ModelTitle.short) ?? "Download", line: c.line,
                     dot: c.status == .failed ? Theme.Palette.danger : nil, progress: c.share,
                     act: c.isHeld ? HomeRow.Act(word: "Go on", main: true) { downloads.resumeDownload() } : nil) {
-                if isModel { router.open(.setting(.models), in: .settings) } else if id == LivelyModel.id { router.open(.setting(.voice), in: .settings) } else {
+                if isModel { SettingsDesk.shared.show("model.phone") } else if id == LivelyModel.id { router.open(.setting(.voice), in: .settings) } else {
                     WidgetShelf.shared.side = id == SongModel.id ? .songs : .pictures
                     router.open(.create)
                 }

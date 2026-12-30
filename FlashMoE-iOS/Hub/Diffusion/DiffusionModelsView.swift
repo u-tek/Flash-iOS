@@ -22,7 +22,7 @@ struct DiffusionModelsView: View {
         NavigationStack {
             List {
                 if !installed.isEmpty || !old.isEmpty {
-                    SettingsGroup(title: "On this phone") {
+                    SettingsGroup(title: "On this iPhone") {
                         ForEach(installed) { m in
                             ImageModelRow(model: m, problem: $problem, isChosen: m.id == current,
                                           onUse: { DiffusionCatalog.choose(m) }, onDelete: reload)

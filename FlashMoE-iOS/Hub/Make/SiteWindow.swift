@@ -18,6 +18,7 @@ struct SitePage: View {
     @Environment(AppRouter.self) private var router
     @Environment(ChatRunner.self) private var runner
     @Environment(ConversationStore.self) private var store
+    @Environment(\.roomForSources) private var isOpen
     @State private var shelf = SiteShelf.shared
     @State private var stage = AskStage.shared
 
@@ -33,7 +34,7 @@ struct SitePage: View {
             .navigationTitle(shelf.site(id)?.title ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) { SiteTabs(look: shelf.look(id)) }
+                ToolbarItem(placement: isOpen ? .topBarLeading : .principal) { SiteTabs(look: shelf.look(id)) }
                     .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .topBarTrailing) { TryButton(look: shelf.look(id)) }
                 ToolbarItem(placement: .topBarTrailing) { ShareSiteButton(id: id) }
@@ -604,7 +605,7 @@ private struct SiteVersions: View {
             }
         }
         .frame(maxWidth: CGFloat(last + 1) * 26)
-        .frame(height: 32)
+        .frame(height: Theme.Size.iconButton)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { ruler = max(1, $0) }
         .animation(Theme.Motion.quick, value: at)

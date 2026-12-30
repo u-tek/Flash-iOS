@@ -10,8 +10,6 @@ import HubKit
 import SwiftUI
 
 enum LearnLook {
-    /// Behind today's sheet, and the sheet.
-    static let ground = Color(light: 0xDCE6F4, dark: 0x050507)
     static let sheet = Color(light: 0xF6FAFF, dark: 0x0B0B10)
     /// The small round buttons on it.
     static let button = Color(light: 0xE4ECF8, dark: 0x1E1E27)
@@ -39,7 +37,7 @@ enum LearnLook {
 
 // MARK: - her, on her own
 
-/// The drop, for a tile and the rail. In the colour of whoever teaches.
+/// The drop, in the colour of whoever teaches, where a language is chosen.
 struct LearnMark: View {
     var side: CGFloat = 28
     var pack: LanguagePack? = LearnStore.shared.pack
@@ -103,8 +101,6 @@ enum LearnAim: Equatable {
     case line
     /// In the middle of an empty board.
     case rest
-    /// On the edge of the sheet, while it's pulled down.
-    case edge
     case under(String), strike(String), ring(String)
     /// She sits in it herself.
     case at(String)
@@ -158,8 +154,6 @@ struct TeacherView: View {
     let size: CGSize
     /// How large she is beside her words, and where.
     let seat: CGRect
-    /// The upper edge of the sheet while it's down.
-    let edge: CGFloat
     /// The board, to rest on.
     let board: CGRect
     @Environment(\.accessibilityReduceMotion) private var still
@@ -172,7 +166,7 @@ struct TeacherView: View {
     private var isTilde: Bool { LearnLook.isTilde(desk.pack) }
 
     var body: some View {
-        let color = LearnLook.hers(desk.pack), shape = isHere ? shape(desk.isDown ? .edge : desk.aim) : start, at = shape.middle
+        let color = LearnLook.hers(desk.pack), shape = isHere ? shape(desk.aim) : start, at = shape.middle
         ZStack(alignment: .topLeading) {
             // her light on whatever she's near
             RadialGradient(colors: [color.opacity(0.2), color.opacity(0)], center: .center, startRadius: 0, endRadius: 210)
@@ -188,7 +182,6 @@ struct TeacherView: View {
                 let w: Double = desk.isThinking && !still ? t.date.timeIntervalSinceReferenceDate * 5 : 0
                 LearnInk(shape).fill(color)
                     .animation(still ? nil : .spring(response: 0.5, dampingFraction: 0.76), value: desk.aim)
-                    .animation(still ? nil : .spring(response: 0.5, dampingFraction: 0.86), value: desk.isDown)
                     .animation(still ? nil : .spring(response: 0.4, dampingFraction: 0.9), value: seat)
                     .offset(y: CGFloat(3 * sin(w)))
                     .opacity(0.78 + 0.22 * cos(w))
@@ -230,7 +223,6 @@ struct TeacherView: View {
         switch aim {
         case .line: return beside
         case .rest: return mark(Double(board.midX), Double(board.midY), Double(min(board.width, board.height)) * 0.5)
-        case .edge: return mark(Double(seat.maxX) + 60, Double(edge) - 14, 34)
         case .under(let id): return at(id) { .under($0, $1, $2, $3) } ?? beside
         case .strike(let id): return at(id) { .strike($0, $1, $2, $3) } ?? beside
         case .ring(let id): return at(id) { .ring($0, $1, $2, $3) } ?? beside

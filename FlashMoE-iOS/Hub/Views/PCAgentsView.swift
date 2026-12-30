@@ -1,5 +1,5 @@
 /*
- * PCAgentsView.swift — Settings → Coding agents: hand a task to Claude Code,
+ * PCAgentsView.swift — Settings → Computers → Coding agents: hand a task to Claude Code,
  * Codex, Gemini CLI or Aider on one of your computers and follow its output.
  * Styling comes from Theme / Components.
  */
@@ -8,38 +8,36 @@ import SwiftUI
 import HubKit
 
 struct PCAgentsView: View {
+    /// the computer they work on
+    let host: UUID
     @State private var store = PCJobStore.shared
     @State private var showNew = false
-    @State private var adding: AddKind?
-    @State private var hasNone = SSHHosts.all.isEmpty
+
+    /// Its tasks, and those of computers that were removed.
+    private var jobs: [PCJob] {
+        let others = Set(SSHHosts.all.map(\.id)).subtracting([host])
+        return store.jobs.reversed().filter { !others.contains($0.hostId) }
+    }
 
     var body: some View {
-        List {
-            if hasNone {
-                SettingsGroup {
-                    Button("Add a computer", systemImage: "desktopcomputer") { adding = .computer }
-                }
-            } else {
-                SettingsGroup {
-                    Button("New task", systemImage: "plus.circle.fill") { showNew = true }
-                }
-            }
-            if !store.jobs.isEmpty {
-                SettingsGroup(title: "Tasks") {
-                    ForEach(store.jobs.reversed()) { job in
-                        NavigationLink { PCJobView(jobId: job.id) } label: { PCJobRow(job: job) }
-                    }
-                    .onDelete { offsets in
-                        let list = Array(store.jobs.reversed())
-                        for i in offsets { store.remove(list[i].id) }
-                    }
+        SettingsPage(title: SettingsDesk.name("connect.agents")) {
+            RowGroup { ActRow(title: "New task", symbol: "plus") { showNew = true } }
+            if !jobs.isEmpty {
+                RowGroup(title: "Tasks") {
+                    ForEach(jobs) { row($0) }
                 }
             }
         }
-        .settingsPage()
-        .navigationTitle("Coding agents")
-        .sheet(isPresented: $showNew) { NewPCJobView() }
-        .adds($adding) { withAnimation(Theme.Motion.pane) { hasNone = SSHHosts.all.isEmpty } }
+        .sheet(isPresented: $showNew) { NewPCJobView(host: host) }
+    }
+
+    private func row(_ job: PCJob) -> some View {
+        HStack(spacing: 0) {
+            NavigationLink { PCJobView(jobId: job.id) } label: { PCJobRow(job: job) }.buttonStyle(RowStyle())
+            MoreMenu(of: job.summary) {
+                Button("Remove", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.pane) { store.remove(job.id) } }
+            }
+        }
     }
 }
 
@@ -47,7 +45,7 @@ private struct PCJobRow: View {
     let job: PCJob
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Text(job.summary).lineLimit(2)
+            Text(job.summary).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2).multilineTextAlignment(.leading)
             HStack(spacing: Theme.Space.s) {
                 PCJobStatusLabel(job: job)
                 Text("\(job.agent.name) · \(job.hostName) · \(job.started.formatted(.relative(presentation: .named)))")
@@ -55,6 +53,9 @@ private struct PCJobRow: View {
             }
             .font(Theme.Typography.meta)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, RowSpace.side).padding(.vertical, Theme.Space.m)
+        .contentShape(Rectangle())
     }
 }
 
@@ -136,9 +137,8 @@ struct PCJobView: View {
 }
 
 private struct NewPCJobView: View {
+    let host: UUID
     @Environment(\.dismiss) private var dismiss
-    @State private var hosts = SSHHosts.all
-    @State private var hostId: UUID?
     @AppStorage("hub.pcAgent.folder") private var folder = "~"
     @AppStorage("hub.pcAgent.agent") private var agentRaw = PCAgentKind.claude.rawValue
     @State private var task = ""
@@ -151,9 +151,6 @@ private struct NewPCJobView: View {
         NavigationStack {
             Form {
                 SettingsGroup {
-                    Picker("Computer", selection: $hostId) {
-                        ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
-                    }
                     Picker("Agent", selection: $agentRaw) {
                         ForEach(PCAgentKind.allCases) { Text($0.name).tag($0.rawValue) }
                     }
@@ -176,17 +173,16 @@ private struct NewPCJobView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if starting { ProgressView() } else {
                         Button("Start") { start() }
-                            .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hostId == nil)
+                            .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
-            .onAppear { if hostId == nil { hostId = hosts.first?.id } }
             .navigationDestination(item: $started) { PCJobView(jobId: $0.id) }
         }
     }
 
     private func start() {
-        guard let host = hosts.first(where: { $0.id == hostId }) else { return }
+        guard let host = SSHHosts.all.first(where: { $0.id == host }) else { return }
         starting = true
         error = nil
         Task {

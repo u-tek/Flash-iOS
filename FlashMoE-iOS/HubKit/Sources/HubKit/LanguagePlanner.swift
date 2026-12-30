@@ -161,7 +161,7 @@ public enum LanguagePlanner {
             // asked for something that can't be done here: say what's missing
             if let a = s.activities.first(where: { isMeant($0, wish.only) }) {
                 let missing = a.missing(s.there).compactMap { $0.map(\.words).sorted().first }
-                return rest(.needs, missing.isEmpty ? "\(a.name) is switched off." : "\(a.name) needs \(missing.joined(separator: " and ")).")
+                return rest(.needs, missing.isEmpty ? "“\(a.name)” is switched off." : "“\(a.name)” needs \(missing.joined(separator: " and ")).")
             }
             return rest(.nothing, "There's nothing like that here.")
         }
@@ -180,7 +180,7 @@ public enum LanguagePlanner {
             let others = acts.filter { $0.family != family }
             acts = others
         }
-        // word rain takes a handful of words that are fading; with fewer it isn't offered, only answered
+        // falling words take a handful of words that are fading; with fewer they aren't offered, only answered
         let rain = acts.contains { $0.id == "rain" } ? DrillRain.waiting(s, at: now) : [], isRain = wish.only.contains("rain")
         if rain.count < DrillRain.least, !isRain { acts.removeAll { $0.id == "rain" } }
         // no time for the long ones

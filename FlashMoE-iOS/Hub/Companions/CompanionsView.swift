@@ -18,7 +18,6 @@ extension CompanionStore {
 
 struct CompanionsView: View {
     @Environment(AppRouter.self) private var router
-    @Environment(\.isCover) private var cover
 
     var body: some View {
         ScrollView {
@@ -27,15 +26,7 @@ struct CompanionsView: View {
         }
         .softTop()
         .screenBackground()
-        .navigationTitle(NavItem.companions.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .title) {
-                Text(NavItem.companions.title).font(cover ? Theme.Typography.pageTitle : Theme.Typography.body.weight(.semibold))
-                    .foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
+        .pageName(NavItem.companions.title, large: true)
     }
 }
 
@@ -54,15 +45,15 @@ struct CompanionsSide: View {
 }
 
 extension View {
-    /// The head of a list down the left. `more`: buttons before the one that puts the list away.
-    func sideTop<More: View>(_ title: String, @ViewBuilder more: () -> More) -> some View {
+    /// The head of a list down the left. `more`: buttons before the one that puts the list away, when it can be (`closes`).
+    func sideTop<More: View>(_ title: String, closes: Bool = true, @ViewBuilder more: () -> More) -> some View {
         let more = more()
         return scrollIndicators(.hidden).safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: Theme.Space.s) {
                 Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Theme.Space.s)
                 more
-                SideListButton(glass: true).buttonStyle(.press)
+                if closes { SideListButton(glass: true).buttonStyle(.press) }
             }
             .frame(minHeight: Theme.Size.iconButton)
             .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
@@ -79,8 +70,7 @@ private struct CompanionGrid: View {
 
     var body: some View {
         TimelineView(.everyMinute) { t in
-            FoldGrid(columns: [GridItem(.adaptive(minimum: 144, maximum: 240), spacing: Theme.Space.m + 2)], least: 144, gap: Theme.Space.m + 2,
-                     spacing: Theme.Space.m + 2) {
+            TileGrid {
                 ForEach(store.shown) { c in
                     Button { open(.companion(c.id)) } label: { card(c, at: t.date) }
                         .buttonStyle(.press)
@@ -88,9 +78,13 @@ private struct CompanionGrid: View {
                         .accessibilityLabel("\(c.name), \(c.doing(at: t.date))\(store.isNew(c) ? ", new" : "")")
                 }
                 Button { open(.companionSetup(store.draft())) } label: {
-                    Image(systemName: "plus").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.text)
-                        .frame(maxWidth: .infinity).frame(height: 206)
-                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    VStack(spacing: Theme.Space.s) {
+                        Image(systemName: "plus").font(.system(size: 24, weight: .light))
+                        Text("New").font(Theme.Typography.line.weight(.medium))
+                    }
+                    .foregroundStyle(Theme.Palette.text)
+                    .frame(maxWidth: .infinity).frame(height: 206)
+                    .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
                 .buttonStyle(.press)
                 .accessibilityLabel("New companion")

@@ -18,7 +18,7 @@ final class LiveStatus {
     private var pending: Task<Void, Never>?
     private var since: (what: String, at: Date)?
 
-    /// Settings → Appearance can turn it off; iOS Settings can too.
+    /// Settings → Notifications can turn it off; iOS Settings can too.
     static var enabled: Bool {
         get { UserDefaults.standard.object(forKey: "hub.liveActivity") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "hub.liveActivity") }

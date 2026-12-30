@@ -122,10 +122,7 @@ final class PhotoIndexer {
     static let screenshotsOnlyKey = "hub.photos.screenshotsOnly"
     nonisolated static var taskIdentifier: String { (Bundle.main.bundleIdentifier ?? "io.github.utek.flashmoe") + ".photoindex" }
 
-    var screenshotsOnly: Bool {
-        get { UserDefaults.standard.object(forKey: Self.screenshotsOnlyKey) as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: Self.screenshotsOnlyKey) }
-    }
+    var screenshotsOnly: Bool { UserDefaults.standard.bool(forKey: Self.screenshotsOnlyKey) }
 
     var authorized: Bool {
         let s = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -306,7 +303,7 @@ struct SearchPhotosTool: AgentTool {
         let n = max(1, min(8, arguments["limit"]?.intValue ?? 4))
         let indexed = await PhotoTextIndex.shared.count()
         guard indexed > 0 else {
-            return .error("The photo text index is empty. Turn on Photo search in Settings → Photo search first.")
+            return .error("The photo text index is empty. The user can have the photos read in Settings → Memory → Search my photos.")
         }
         let hits = await PhotoTextIndex.shared.search(q, limit: n)
         if hits.isEmpty { return ToolOutput("No photo or screenshot contains “\(q)” (\(indexed) pictures indexed).") }

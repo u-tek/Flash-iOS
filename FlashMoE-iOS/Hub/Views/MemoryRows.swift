@@ -1,7 +1,7 @@
 /*
  * MemoryRows.swift — what the app remembers, a row each: the words, which can be put right where
- * they are, the chat they were said in, and a cross to have it forgotten. They're in Settings,
- * About you, and in the sheet with the memories a reply leans on.
+ * they are, the chat they were said in, and a cross to have it forgotten. They're in Settings →
+ * Memory, and in the sheet with the memories a reply leans on.
  */
 
 import SwiftUI

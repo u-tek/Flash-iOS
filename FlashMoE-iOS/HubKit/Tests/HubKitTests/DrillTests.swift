@@ -265,6 +265,25 @@ final class DrillTests: XCTestCase {
         XCTAssertFalse(DrillMeanings.says(["to look"]).isDisjoint(with: ["see"]))
     }
 
+    // MARK: what they're called
+
+    /// The names on the page and those they had before are both understood, and what was saved by its id still opens.
+    func testTheNamesOfTheExercises() throws {
+        let words = Self.family, parts = try WordsParts(WordsBox(data: WordsSample.parts)), book = try ReadingSentences(WordsBox(data: WordsSample.sentences))
+        let all = LanguageActivity.all + [.sayTones, .trace] + Drills(LanguagePacks.pack("zh")!, words, parts: parts, sentences: book).activities
+        let names = [("recognise", "Multiple choice", "Recognise"), ("recall", "From memory", "Recall"), ("rain", "Falling words", "Word rain"), ("ear", "Hear the tones", "Ear for tones"),
+                     ("talk", "Conversation", "Talk"), ("say", "Say it", "Say"), ("missingpiece", "Missing part", "The missing piece"), ("aboutwhat", "Meaning of a part", "What it’s about"),
+                     ("putin", "Fill the gap", "Put it in"), ("build", "Build a sentence", "Build it"), ("onetoomany", "Extra word", "One too many")]
+        for (id, name, was) in names {
+            XCTAssertEqual(all.first { $0.id == id }?.name, name)
+            for said in [name, was] { XCTAssertEqual(LanguageWish.read("Only \(said.lowercased())", all)?.only.contains(id), true, said) }
+            XCTAssertEqual(LanguageAction.read("[[exercise: \(name)]]", all).actions, [.exercise(id, words: [], about: nil)], name)
+        }
+        let saved = try JSONDecoder().decode(LanguageStep.self, from: Data(#"{"activity":"recognise","items":[]}"#.utf8))
+        XCTAssertEqual(Self.study().activity(saved.activity)?.name, "Multiple choice")
+        XCTAssertEqual(LanguageActivity.recall.line(LanguageStep("recall", [.word("茶"), .word("水")])), "2 words from memory")
+    }
+
     // MARK: the planner with them
 
     func testNothingEmptyIsOffered() {

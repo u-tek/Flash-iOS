@@ -12,9 +12,6 @@ struct ServiceSheet: View {
     let brand: Brand
     let done: (Added) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(ProviderStore.self) private var providers
-    @State private var isBusy = false
-    @State private var wrong: String?
     /// by a key, though there's a way to sign in
     @State private var byKey = false
     @State private var height: CGFloat = 420
@@ -27,15 +24,8 @@ struct ServiceSheet: View {
                 BrandHead(brand: brand)
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     if signsIn, !byKey {
-                        Button { signIn() } label: {
-                            ZStack {
-                                Text("Sign in with \(brand.name)").opacity(isBusy ? 0 : 1)
-                                if isBusy { ProgressView().tint(brand.onWash) }
-                            }
-                        }
-                        .buttonStyle(BrandButtonStyle(brand: brand)).disabled(isBusy)
-                        if let wrong { ErrorNotice(text: wrong).padding(.horizontal, Theme.Space.s).transition(TroubleLine.comes) }
-                        Button(brand.id == "chatgpt" ? "Use a key, paid by use" : "Use a key") { withAnimation(Theme.Motion.page) { byKey = true; wrong = nil } }.buttonStyle(.wideQuiet)
+                        SignInButton(brand: brand, title: "Sign in with \(brand.name)", done: done)
+                        Button(brand.id == "chatgpt" ? "Use a key, paid by use" : "Use a key") { withAnimation(Theme.Motion.page) { byKey = true } }.buttonStyle(.wideQuiet)
                     } else {
                         AddAccount(picked: service, done: done)
                     }
@@ -55,6 +45,27 @@ struct ServiceSheet: View {
     /// the preset its key belongs to
     private var service: String {
         switch brand.id { case "chatgpt": "openai"; case "lmstudio", "ollama": "local"; default: brand.id }
+    }
+}
+
+/// Signs in at the service, and says what went wrong there.
+private struct SignInButton: View {
+    let brand: Brand
+    let title: String
+    let done: (Added) -> Void
+    @Environment(ProviderStore.self) private var providers
+    @State private var isBusy = false
+    @State private var wrong: String?
+
+    var body: some View {
+        Button { signIn() } label: {
+            ZStack {
+                Text(title).opacity(isBusy ? 0 : 1)
+                if isBusy { ProgressView().tint(brand.onWash) }
+            }
+        }
+        .buttonStyle(BrandButtonStyle(brand: brand)).disabled(isBusy)
+        if let wrong { ErrorNotice(text: wrong).padding(.horizontal, Theme.Space.s).transition(TroubleLine.comes) }
     }
 
     private func signIn() {
@@ -117,8 +128,6 @@ struct AccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ProviderStore.self) private var providers
     @State private var models = false
-    @State private var isBusy = false
-    @State private var wrong: String?
 
     var body: some View {
         if let a = providers.provider(id) {
@@ -128,10 +137,11 @@ struct AccountSheet: View {
                     BrandHead(brand: brand, name: a.name)
                     VStack(alignment: .leading, spacing: Theme.Space.l) {
                         if a.isPlan, health == .refused, let brand {
-                            Button { again(a) } label: { ZStack { Text("Sign in again").opacity(isBusy ? 0 : 1); if isBusy { ProgressView().tint(brand.onWash) } } }
-                                .buttonStyle(BrandButtonStyle(brand: brand)).disabled(isBusy)
+                            SignInButton(brand: brand, title: "Sign in again") { _ in
+                                Feel.done()
+                                dismiss()
+                            }
                         }
-                        if let wrong { ErrorNotice(text: wrong).padding(.horizontal, Theme.Space.s) }
                         RowGroup { AccountRows(account: a, models: { models = true }, removed: { dismiss() }) }
                     }
                     .padding(.horizontal, Theme.Space.xl)
@@ -142,20 +152,6 @@ struct AccountSheet: View {
             .screenBackground()
             .sheet(isPresented: $models) { SettingsSheet { AccountModels(id: id) } }
             .presentationDetents([.large])
-        }
-    }
-
-    private func again(_ a: ProviderConfig) {
-        isBusy = true
-        Task {
-            defer { isBusy = false }
-            do {
-                let (new, pass) = try await SignIn.shared.chatGPT()
-                _ = providers.connect(new, key: pass.access, pass: pass)
-                Feel.done()
-                dismiss()
-            } catch is CancellationError {
-            } catch { withAnimation(Theme.Motion.quick) { wrong = error.localizedDescription } }
         }
     }
 }

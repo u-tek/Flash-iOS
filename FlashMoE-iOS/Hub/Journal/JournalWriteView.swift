@@ -81,8 +81,7 @@ struct JournalWriteView: View {
         }
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle(besideYears && w.step == nil ? "" : day.journalDay)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(besideYears && w.step == nil ? "" : day.journalDay)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { button } }
         .onAppear(perform: begin)
         .onChange(of: box.text) { _, t in if w.step == nil { store.type(t, in: id) } }
@@ -735,8 +734,7 @@ struct JournalEntryView: View {
         .softTop()
         .scrollDismissesKeyboard(.interactively)
         .screenBackground()
-        .navigationTitle(store.entry(id).map { "\($0.at.journalDay), \($0.at.formatted(date: .omitted, time: .shortened))" } ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(store.entry(id).map { "\($0.at.journalDay), \($0.at.formatted(date: .omitted, time: .shortened))" } ?? "")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if typing { Button("Done") { typing = false }.fontWeight(.semibold) }

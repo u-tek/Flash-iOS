@@ -1,9 +1,9 @@
 /*
- * MoodPanel.swift — a chat's mood sliders, over the ask box: Blunt to Kind, Calm to Lively,
- * Serious to Playful. The ticks are the end stops. The three share one limit, so pushing one
- * brings the others' stops in; one that's at its stop turns its tick amber. Put away, they
- * leave a chip with what's set. With After dark on (DarkDesk) there's Reserved to Flirty under
- * them, or alone where a model has no moods; off Reserved the chat is sealed, which it asks first.
+ * MoodPanel.swift — Tone, in a chat's "…" (ChatMenu): Blunt to Kind, Calm to Lively, Serious to
+ * Playful. The ticks are the end stops. The three share one limit, so pushing one brings the
+ * others' stops in; one that's at its stop turns its tick amber. What's set is a chip over the
+ * ask box, which leads here. With After dark on (DarkDesk) there's Reserved to Flirty under them,
+ * or alone where a model has no moods; off Reserved the chat is private, which it asks first.
  */
 
 import SwiftUI
@@ -19,10 +19,11 @@ struct MoodPanel: View {
     @State private var sealing = false
     @State private var desk = MoodDesk.shared
 
-    init(chat: UUID, model: LocalModel?, levels: MoodLevels, flirt: Double?) {
-        self.chat = chat; self.model = model; isFlirty = flirt != nil
-        _levels = State(initialValue: levels)
-        _flirt = State(initialValue: flirt ?? 0)
+    init(_ c: Conversation) {
+        let flirts = DarkDesk.shared.offers(c)
+        chat = c.id; model = MoodDesk.model(c); isFlirty = flirts
+        _levels = State(initialValue: c.mood ?? MoodLevels())
+        _flirt = State(initialValue: flirts ? c.flirt : 0)
     }
 
     private var isResting: Bool { levels.isResting && flirt == 0 }
@@ -31,37 +32,12 @@ struct MoodPanel: View {
         let name = model.map { MoodFiles.name($0) }, known = model.map { desk.isKnown($0) } ?? false
         let trouble = desk.failed.flatMap { $0.name == name ? $0.text : nil }
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            HStack(spacing: 0) {
-                Text("Mood").font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Theme.Space.m)
-                if known || isFlirty {
-                    Button {
-                        Feel.tick()
-                        withAnimation(Theme.Motion.quick) { levels = MoodLevels(); flirt = 0 }
-                        keep(); DarkDesk.shared.move(chat, to: 0)
-                    } label: {
-                        Text("Reset").font(Theme.Typography.line)
-                            .foregroundStyle(isResting ? Theme.Palette.textTertiary : Theme.Palette.text)
-                            .padding(.horizontal, Theme.Space.l).frame(height: Theme.Size.iconButton).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.press)
-                    .disabled(isResting)
-                }
-                Button { Feel.tick(); desk.hide() } label: {
-                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.Palette.text)
-                        .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
-                }
-                .buttonStyle(.press)
-                .padding(.trailing, -Theme.Space.l)
-                .accessibilityLabel("Close")
-            }
             if let trouble {
                 TroubleLine(text: trouble, trouble: nil, fix: nil)
             } else if model != nil, !known {
                 let part = desk.finding?.name == name ? desk.finding?.part ?? 0 : 0
                 HStack(spacing: Theme.Space.m) {
-                    Text("Finding its moods")
+                    Text("Learning its tone")
                     Spacer(minLength: 0)
                     Text("\(Int(part * 100))%").monospacedDigit()
                 }
@@ -75,23 +51,27 @@ struct MoodPanel: View {
                     .accessibilityHidden(!known)
             }
             if isFlirty { FlirtSlider(chat: chat, level: $flirt, onEnd: move) }
+            if known || isFlirty {
+                Button("Reset") {
+                    Feel.tick()
+                    withAnimation(Theme.Motion.quick) { levels = MoodLevels(); flirt = 0 }
+                    keep(); DarkDesk.shared.move(chat, to: 0)
+                }
+                .buttonStyle(.pillQuiet)
+                .disabled(isResting).opacity(isResting ? 0.4 : 1)
+            }
         }
-        .padding(.horizontal, Theme.Space.xl + Theme.Space.xs)
-        .padding(.top, Theme.Space.s).padding(.bottom, trouble == nil || isFlirty ? Theme.Space.l : Theme.Space.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassPane(Theme.Radius.askBox)
-        .slidesItself()
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { desk.height = $0 }
+        .padding(.horizontal, MenuRow.side).padding(.vertical, Theme.Space.s)
         .onChange(of: name, initial: true) { if let model { desk.find(model) } }
-        .alert("Seal this chat?", isPresented: $sealing) {
-            Button("Seal") { go() }
+        .alert("Make this chat private?", isPresented: $sealing) {
+            Button("Make private") { go() }
             Button("Cancel", role: .cancel) { withAnimation(Theme.Motion.quick) { flirt = 0 } }
         } message: { if let m = newModel { Text(Seal.word(m)) } }
     }
 
     private var conversation: Conversation? { HubServices.shared.store.conversation(chat) }
 
-    /// The one that takes over when it's sealed.
+    /// The one that takes over when it's private.
     private var newModel: ModelRef? {
         guard let c = conversation, let to = DarkDesk.model(for: c) else { return nil }
         return to == Seal.model(of: c) ? nil : to
@@ -238,27 +218,12 @@ private struct MoodTrack: View {
 }
 
 extension MoodDesk {
-    /// The sliders over the ask box, while they're out.
-    func panel(_ c: Conversation?) -> AnyView? {
-        guard let c, isOut(c) else { return nil }
-        return AnyView(MoodPanel(chat: c.id, model: Self.model(c), levels: c.mood ?? MoodLevels(), flirt: DarkDesk.shared.offers(c) ? c.flirt : nil).id(c.id))
-    }
-
-    /// What's set, while they're put away.
+    /// What's set, over the ask box.
     func chip(_ c: Conversation?) -> [AskChip] {
-        guard let c, !isOut(c) else { return [] }
+        guard let c else { return [] }
         var set: [String] = []
-        if let l = Self.levels(c), let m = Self.model(c) { set.append(isKnown(m) ? l.name ?? "Mood" : "Mood") }
+        if let l = Self.levels(c), let m = Self.model(c) { set.append(isKnown(m) ? l.name ?? "Tone" : "Tone") }
         if c.flirt > 0, DarkDesk.shared.offers(c) { set.append(AfterDark.high) }
         return set.isEmpty ? [] : [AskChip(title: set.joined(separator: ", ")) { self.show(c.id) }]
-    }
-}
-
-/// Keeps the end of a chat above its sliders.
-struct RoomForMood: ViewModifier {
-    let chat: Conversation?
-    @State private var desk = MoodDesk.shared
-    func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, desk.isOut(chat) ? desk.height + Theme.Space.m : 0)
     }
 }

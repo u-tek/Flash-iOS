@@ -1,14 +1,13 @@
 /*
- * ChatRows.swift — your chats, in the panel under the page (Panel.swift) and down the left of
- * the unfolded Duo (SideChats in Navigation.swift): what's going on now on top, then by day,
- * the projects and what's been put away folded up. A row answers questions, shows how far its
- * work is, and swipes both ways. A search looks through chats, places and settings, and with
- * Hub/Find through files, recordings, pictures and the journal, by words and by meaning.
+ * ChatRows.swift — your chats, in the menu (Panel.swift) and down the left of the unfolded Duo
+ * (SideChats in Navigation.swift): the projects, what's going on now, then the newest first, and
+ * what's been put away folded up. A row answers questions and shows how far its work is. A search
+ * looks through chats, places and settings, and with Hub/Find through files, recordings, pictures
+ * and the journal, by words and by meaning.
  * What the list shows and does is in InboxState; what a chat is up to is in ChatsNow.
  */
 
 import SwiftUI
-import UIKit
 import HubKit
 
 // MARK: - the list
@@ -16,8 +15,8 @@ import HubKit
 struct ChatRows<Top: View>: View {
     @Bindable var list: InboxState
     /// from the edges to the text
-    var leading = Theme.Panel.edge
-    var trailing = Theme.Panel.edge
+    let leading: CGFloat
+    let trailing: CGFloat
     /// the chat that's open beside the list
     var current: UUID?
     let open: (UUID) -> Void
@@ -46,7 +45,6 @@ struct ChatRows<Top: View>: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .softTop()
-        .onScrollPhaseChange { _, phase in if phase == .interacting { list.openRow = nil } }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             list.refresh()
@@ -55,26 +53,21 @@ struct ChatRows<Top: View>: View {
         .task(id: scenePhase) { if scenePhase == .active { await ChatsNow.checkJobs() } }
     }
 
-    /// Which chats, in which groups: what the list animates to when it changes.
-    private func order(_ groups: [InboxGroup]) -> [UUID?] { groups.flatMap { g -> [UUID?] in [nil] + g.entries.map { $0.id } } }
+    /// Which chats, in their order: what the list animates to when it changes.
+    private func order(_ groups: [InboxGroup]) -> [UUID] { groups.flatMap(\.entries).map(\.id) }
 
     // MARK: everything
 
     @ViewBuilder private func all(_ groups: [InboxGroup], _ now: ChatsNow) -> some View {
         ComingRow().padding(.leading, leading).padding(.trailing, trailing)
-        // the projects come after what's going on and what's pinned
-        let first = groups.prefix { $0.heading == .now || $0.heading == .pinned }
-        ForEach(first) { group($0, now) }
-        if !projects.projects.isEmpty { projectRows(now) }
-        ForEach(groups.dropFirst(first.count)) { group($0, now) }
-        if groups.isEmpty, projects.projects.isEmpty {
-            HStack(spacing: Theme.Space.m) {
-                Text("No chats yet").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                Spacer(minLength: 0)
-                Button("Import") { adding = .chats }.buttonStyle(.pillQuiet)
-            }
-            .padding(.leading, leading).padding(.trailing, trailing).padding(.vertical, Theme.Space.l)
-            .adds($adding)
+        let has = !projects.projects.isEmpty
+        if has { projectRows(now) }
+        if has || Top.self != EmptyView.self { heading("Chats") }
+        ForEach(groups.flatMap(\.entries)) { row($0, now) }
+        if groups.isEmpty, !has {
+            Button("Import chats") { adding = .chats }.buttonStyle(.pillQuiet)
+                .padding(.leading, leading).padding(.vertical, Theme.Space.l)
+                .adds($adding)
         }
         let later = list.away(.snoozed, now), archive = list.away(.done, now)
         if !later.isEmpty || !archive.isEmpty {
@@ -82,11 +75,6 @@ struct ChatRows<Top: View>: View {
             fold("Later", "clock", .later, later, now)
             fold("Archive", "archivebox", .archive, archive, now)
         }
-    }
-
-    @ViewBuilder private func group(_ g: InboxGroup, _ now: ChatsNow) -> some View {
-        if let name = g.heading.name { heading(name) }
-        ForEach(g.entries) { row($0, now, under: g.heading) }
     }
 
     @ViewBuilder private func fold(_ title: String, _ symbol: String, _ which: InboxState.Fold, _ entries: [InboxEntry], _ now: ChatsNow) -> some View {
@@ -137,10 +125,10 @@ struct ChatRows<Top: View>: View {
         .padding(.top, Theme.Space.xl + Theme.Space.xs).padding(.bottom, Theme.Space.s + 2)
     }
 
-    private func row(_ e: InboxEntry, _ now: ChatsNow, under heading: InboxGroup.Heading = .plain) -> some View {
+    private func row(_ e: InboxEntry, _ now: ChatsNow) -> some View {
         Group {
             if let c = store.conversation(e.id) {
-                ChatRow(chat: c, entry: e, now: now, list: list, leading: leading, trailing: trailing, isCurrent: current == e.id, heading: heading) {
+                ChatRow(chat: c, entry: e, now: now, list: list, leading: leading, trailing: trailing, isCurrent: current == e.id) {
                     list.opening(e.id)
                     list.goes(to: e.id)
                     if c.isPictureStudio { store.seen(e.id); WidgetShelf.shared.side = .pictures; router.open(.create) } else { open(e.id) }
@@ -154,7 +142,7 @@ struct ChatRows<Top: View>: View {
 
     @ViewBuilder private func found(_ groups: [InboxGroup], _ now: ChatsNow) -> some View {
         let q = list.words
-        let places = NavItem.places.filter { $0.title.localizedStandardContains(q) }
+        let places = NavItem.all.filter { $0.title.localizedStandardContains(q) }
         let settings = SettingsIndex.find(q, in: SettingsDesk.shared.entries, limit: 5)
         let chats = groups.flatMap(\.entries)
         if !chats.isEmpty {
@@ -175,7 +163,7 @@ struct ChatRows<Top: View>: View {
         }
         FoundRows(words: q, leading: leading, trailing: trailing)
         if chats.isEmpty, places.isEmpty, settings.isEmpty, list.isDone, !FindDesk.shared.shows(q) {
-            Text("Nothing with “\(q)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
+            Text("Nothing found").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
                 .frame(maxWidth: .infinity).padding(.top, 60).padding(.horizontal, leading)
         }
     }
@@ -218,8 +206,7 @@ enum Found {
 
 /// A chat: its picture, or a tile for what it's about, with a ring while it works and a dot when
 /// there's something new; its title, when, and a line of it. The picture opens large. A question
-/// it's waiting on is answered right here. Swipe left for Delete and Archive, right for Pin; hold
-/// for the rest.
+/// it's waiting on is answered right here. Holding it brings what the chat's own menu has.
 private struct ChatRow: View {
     let chat: Conversation
     let entry: InboxEntry
@@ -228,28 +215,17 @@ private struct ChatRow: View {
     let leading: CGFloat
     let trailing: CGFloat
     let isCurrent: Bool
-    /// what it stands under
-    let heading: InboxGroup.Heading
     let open: () -> Void
     @Environment(ConversationStore.self) private var store
     @Environment(ProjectStore.self) private var projects
     @Environment(ProviderStore.self) private var providers
     @Environment(ChatRunner.self) private var runner
-    @State private var dx: CGFloat = 0
-    @State private var from: CGFloat = 0
-    @State private var dragging = false
-    @State private var dragEnded = Date.distantPast
-    /// past the point where letting go does it
-    @State private var full = false
-    /// how wide the buttons on each side are
-    @State private var left: CGFloat = 74
-    @State private var right: CGFloat = 178
 
     private var strong: Bool { entry.standing == .new || entry.standing.needsYou }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { tap(open) } label: {
+            Button(action: open) {
                 label
                     .padding(.leading, leading).padding(.trailing, trailing)
                     .contentShape(Rectangle())
@@ -258,17 +234,12 @@ private struct ChatRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityValue(spoken)
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
-            .accessibilityActions { spokenActs }
             .overlay(alignment: .leading) { if hasPicture { toPicture } }
             if entry.standing == .asking { answers } else if entry.standing == .stopped, let fix = Fixes.fix(for: chat) { fixes(fix) }
         }
         .contextMenu { menu }
-        .offset(x: dx)
-        .overlay { behind }
         .background { if isCurrent { currentFill } }
         .background { if chat.sealed { SealedMark() } }
-        .gesture(RowPan(movesRight: dx < 0 || list.pinAct(entry) != nil, moved: moved, ended: ended))
-        .onChange(of: list.openRow, initial: true) { _, o in follow(o) }
     }
 
     // MARK: words
@@ -294,6 +265,7 @@ private struct ChatRow: View {
                         .font(Theme.Typography.rowTitle.weight(strong ? .semibold : .medium))
                         .foregroundStyle(Theme.Palette.text)
                     Spacer(minLength: 0)
+                    if entry.pinned { Image(systemName: "pin").font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary) }
                     Text(note(at)).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textTertiary).fixedSize()
                 }
                 line(at)
@@ -315,7 +287,7 @@ private struct ChatRow: View {
 
     /// Lies over the picture; the rest of the row opens the chat.
     private var toPicture: some View {
-        Button { tap(showPicture) } label: {
+        Button(action: showPicture) {
             Color.clear.frame(width: Theme.Size.tile, height: Theme.Size.tile).contentShape(Circle())
         }
         .buttonStyle(.press)
@@ -323,10 +295,7 @@ private struct ChatRow: View {
         .accessibilityHidden(true)
     }
 
-    private func showPicture() {
-        list.openRow = nil
-        ExpertShelf.shared.open(chat.id)
-    }
+    private func showPicture() { ExpertShelf.shared.open(chat.id) }
 
     @ViewBuilder private func line(_ at: Date) -> some View {
         if let part = list.part(chat.id), !part.isEmpty { Found.marked(part, list.words) }
@@ -341,8 +310,7 @@ private struct ChatRow: View {
         case .done: if let d = entry.doneAt { return Inbox.when(d) }
         case .chats: if let n = now.note(chat, at: at) { return n }
         }
-        // the heading says the day already
-        return heading == .yesterday ? entry.updated.formatted(date: .omitted, time: .shortened) : Inbox.when(entry.updated)
+        return Inbox.when(entry.updated)
     }
 
     private var spoken: String {
@@ -389,43 +357,6 @@ private struct ChatRow: View {
         runner.answerApproval(ok)
     }
 
-    // MARK: what's behind it
-
-    @ViewBuilder private var behind: some View {
-        if dx < 0 {
-            let acts = list.acts(entry)
-            HStack(spacing: Theme.Space.s + 2) {
-                Button(acts.quiet.name) { act(acts.quiet) }.buttonStyle(.pillQuiet)
-                    .opacity(full ? 0 : 1)
-                Button(acts.main.name) { act(acts.main) }.buttonStyle(.pillMain)
-                    .scaleEffect(full ? 1.12 : 1, anchor: .trailing)
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                right = width + Theme.Space.m
-                if !dragging, dx < 0 { dx = -right }
-            }
-            .opacity(shown(-dx, of: right))
-            .padding(.trailing, trailing)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .allowsHitTesting(!dragging)
-            .animation(Theme.Motion.pop, value: full)
-        } else if dx > 0, let pin = list.pinAct(entry) {
-            Button(pin.name) { act(pin) }.buttonStyle(.pillQuiet)
-                .scaleEffect(full ? 1.12 : 1, anchor: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    left = width + Theme.Space.m
-                    if !dragging, dx > 0 { dx = left }
-                }
-                .opacity(shown(dx, of: left))
-                .padding(.leading, leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .allowsHitTesting(!dragging)
-                .animation(Theme.Motion.pop, value: full)
-        }
-    }
-    /// The buttons come up as the row makes way for them.
-    private func shown(_ way: CGFloat, of width: CGFloat) -> Double { min(1, max(0, (way - width * 0.35) / (width * 0.5))) }
-
     private var currentFill: some View {
         // the same space round the tile on every side, and corners that follow its own
         let gap: CGFloat = 8
@@ -434,7 +365,7 @@ private struct ChatRow: View {
     }
 
     @ViewBuilder private var menu: some View {
-        Button(chat.pinned ? "Unpin" : "Pin", systemImage: chat.pinned ? "pin.slash" : "pin") { act(chat.pinned ? .unpin : .pin) }
+        Button(chat.pinned ? "Unpin" : "Pin", systemImage: chat.pinned ? "pin.slash" : "pin") { list.perform(chat.pinned ? .unpin : .pin, on: chat.id) }
         Button("Rename", systemImage: "pencil") { list.renaming = chat }
         if hasPicture { Button("Chat picture", systemImage: "circle.circle") { showPicture() } }
         Menu("Move to project", systemImage: "folder") {
@@ -444,74 +375,13 @@ private struct ChatRow: View {
             if chat.projectId != nil { Button("No project") { store.update(chat.id, touch: false) { $0.projectId = nil } } }
             Button("New project", systemImage: "plus") { list.naming = .init(chat: chat.id) }
         }
-        Menu("Later", systemImage: "clock") {
+        Menu("Remind me later", systemImage: "clock") {
             ForEach(Inbox.snoozeChoices()) { c in Button("\(c.name), \(c.detail)") { list.putOff(chat.id, until: c.date) } }
-            Button("Pick a time") { act(.later) }
+            Button("Pick a time") { list.picking = chat.id }
         }
-        let away = list.acts(entry).main
-        Button(away.name, systemImage: away == .archive ? "archivebox" : "tray.and.arrow.up") { act(away) }
-        Button("Delete", systemImage: "trash", role: .destructive) { act(.delete) }
-    }
-
-    /// The swipes, for VoiceOver.
-    @ViewBuilder private var spokenActs: some View {
-        let acts = list.acts(entry)
-        Button(acts.main.name) { act(acts.main) }
-        Button(acts.quiet.name) { act(acts.quiet) }
-        if let p = list.pinAct(entry) { Button(p.name) { act(p) } }
-        if hasPicture { Button("Chat picture") { showPicture() } }
-    }
-
-    // MARK: swiping
-
-    /// While a row is swiped open, a tap only closes it.
-    private func tap(_ go: @MainActor () -> Void) {
-        guard Date().timeIntervalSince(dragEnded) > 0.25 else { return }
-        if list.openRow != nil { list.openRow = nil } else { go() }
-    }
-
-    private func act(_ a: InboxAct) {
-        settle(0)
-        list.perform(a, on: chat.id)
-    }
-
-    private func settle(_ x: CGFloat) { withAnimation(Theme.Motion.quick) { dx = x } }
-
-    /// Another row was swiped, or the list scrolled: this one closes.
-    private func follow(_ o: InboxState.OpenRow?) {
-        guard !dragging else { return }
-        let x: CGFloat = o?.id != chat.id ? 0 : o?.side == .trailing ? -right : left
-        if x != dx { settle(x) }
-    }
-
-    private func moved(_ x: CGFloat) {
-        if !dragging {
-            dragging = true
-            from = dx
-            Feel.ready()
-            if list.openRow?.id != chat.id { list.openRow = nil }
-        }
-        let to = from + x
-        dx = list.pinAct(entry) == nil ? min(0, to) : to
-        let past = dx < -right * 1.55 || dx > left * 2.2
-        if past != full { full = past; Feel.notch() }
-    }
-
-    private func ended(_ speed: CGFloat) {
-        dragging = false
-        dragEnded = Date()
-        defer { full = false }
-        // a full swipe does it; a shorter one, or a flick, leaves the buttons showing
-        if dx < -right * 1.55 { act(list.acts(entry).main) }
-        else if dx > left * 2.2, let pin = list.pinAct(entry) { act(pin) }
-        else if dx < 0, speed < 500, dx < -right * 0.4 || speed < -500 { rest(.trailing) }
-        else if dx > 0, speed > -500, dx > left * 0.4 || speed > 500 { rest(.leading) }
-        else { settle(0); if list.openRow?.id == chat.id { list.openRow = nil } }
-    }
-
-    private func rest(_ side: HorizontalEdge) {
-        settle(side == .trailing ? -right : left)
-        list.openRow = .init(id: chat.id, side: side)
+        if Inbox.box(entry) == .chats { Button("Archive", systemImage: "archivebox") { list.perform(.archive, on: chat.id) } }
+        else { Button("Put back", systemImage: "tray.and.arrow.up") { list.perform(.putBack, on: chat.id) } }
+        Button("Delete", systemImage: "trash", role: .destructive) { list.perform(.delete, on: chat.id) }
     }
 }
 
@@ -519,50 +389,6 @@ private struct ChatRow: View {
 private struct PlainLine: View, Equatable {
     let markdown: String
     var body: some View { Text(Inbox.plain(markdown)) }
-}
-
-/// The sideways swipe on a row. In UIKit, so that scrolling goes on working through it.
-struct RowPan: UIGestureRecognizerRepresentable {
-    let movesRight: Bool
-    let moved: @MainActor (CGFloat) -> Void
-    let ended: @MainActor (_ speed: CGFloat) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        context.coordinator.movesRight = movesRight
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { context.coordinator.movesRight = movesRight }
-
-    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        switch pan.state {
-        case .began, .changed: moved(pan.translation(in: pan.view).x)
-        case .ended: ended(pan.velocity(in: pan.view).x)
-        case .cancelled, .failed: ended(0)
-        default: break
-        }
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var movesRight = true
-
-        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-            guard let pan = g as? UIPanGestureRecognizer else { return true }
-            let v = pan.velocity(in: pan.view)
-            guard abs(v.x) > abs(v.y) else { return false }
-            return v.x < 0 || movesRight
-        }
-
-        /// The drag that closes the panel, and a swipe back, wait to see whether a row takes it.
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other is UIPanGestureRecognizer && !(other is UIScreenEdgePanGestureRecognizer) && !(other.view is UIScrollView)
-        }
-    }
 }
 
 extension ChatStanding {

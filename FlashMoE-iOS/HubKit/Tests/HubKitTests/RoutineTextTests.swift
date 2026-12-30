@@ -62,11 +62,4 @@ final class RoutineTextTests: XCTestCase {
         XCTAssertEqual(RoutineText.name("Five stories, two lines each"), "Five stories, two lines each")
         XCTAssertEqual(RoutineText.name("Flats under €900 in the south of Leipzig with a balcony"), "Flats under €900 in the south…")
     }
-
-    func testMovingTheTime() {
-        XCTAssertTrue(RoutineText.move(hour: 7, minute: 0, steps: 1) == (7, 15))
-        XCTAssertTrue(RoutineText.move(hour: 23, minute: 45, steps: 1) == (0, 0))
-        XCTAssertTrue(RoutineText.move(hour: 0, minute: 0, steps: -1) == (23, 45))
-        XCTAssertTrue(RoutineText.move(hour: 8, minute: 20, steps: 0) == (8, 15))
-    }
 }

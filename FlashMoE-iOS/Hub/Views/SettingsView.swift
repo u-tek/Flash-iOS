@@ -1,49 +1,64 @@
 /*
- * SettingsView.swift — Settings: a search that knows every setting, then the ones that are
- * changed often, right on their rows. The rest is on seven pages (SettingsPages), one step in.
+ * SettingsView.swift — Settings: a search that knows every setting, and fifteen pages. On the open
+ * phone the list is on the left half and the page on the right.
  *
- * On the unfolded Duo this list is down the left and the page is beside it. What there is and
- * where it is: SettingsDesk and SettingsIndex. The rows: SettingsPieces.
+ * What there is and where it is: SettingsDesk and SettingsIndex. The pages: SettingsPages. The
+ * rows: SettingsPieces.
  */
 
 import SwiftUI
 import HubKit
 
 struct SettingsView: View {
+    @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var beside
 
     var body: some View {
-        if beside { ModelsPage() } else { SettingsPage(title: "Settings") { SettingsList() } }
+        let isAlone = beside && router.path == [.settings]
+        Group {
+            if beside { ProfilesView() } else { SettingsPage(title: "Settings") { SettingsList() } }
+        }
+        // with the list on the left half, its first page is on the right one
+        .task(id: isAlone) { if isAlone { router.swap(to: SettingsDesk.way(to: .profiles)) } }
     }
 }
 
-/// The list down the left of the unfolded Duo.
+/// The left half of the open phone: the list of Settings, or your profiles.
 struct SettingsSide: View {
     /// Pages that need the width go without.
     static func shows(on path: [AppPage]) -> Bool {
-        guard path.first == .settings else { return false }
+        guard path.first == .settings || path.first == .profiles else { return false }
         switch path.last {
-        case .setting(.spending), .setting(.developer), .style, .pcScreen: return false
+        case .chat, .made, .pcScreen, .change, .examRound: return false
         default: return true
         }
     }
 
+    @Environment(AppRouter.self) private var router
+    /// which of the two it is, also while it goes
+    @State private var place = HubServices.shared.router.path.first
+    @State private var importing = false
+
     var body: some View {
-        ScrollView {
-            SettingsList()
-                .padding(.leading, Theme.Space.xxxl).padding(.trailing, Theme.Space.xl)
-                .padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxxl)
-        }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .modifier(LeadsToSetting())
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Text("Settings").font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
-                .padding(.leading, Theme.Space.wideEdge).padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-                .background { Backdrop().ignoresSafeArea() }
+        Group {
+            if place == .profiles {
+                pane(SettingEntry.Page.profiles.name) { ProfileGrid(hasMenus: true, importing: $importing) } more: { ProfilesMenu(importing: $importing).glassEffect(.regular.interactive(), in: Circle()) }
+            } else {
+                pane("Settings") { SettingsList() } more: { EmptyView() }.modifier(LeadsToSetting())
+            }
         }
         .modifier(SidePane())
+        .onChange(of: router.path.first) { _, p in if p == .settings || p == .profiles { place = p } }
+    }
+
+    private func pane<Page: View, More: View>(_ title: String, @ViewBuilder page: () -> Page, @ViewBuilder more: () -> More) -> some View {
+        ScrollView {
+            page()
+                .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl)
+                .padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xxxl)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .sideTop(title, closes: false, more: more)
     }
 }
 
@@ -51,18 +66,9 @@ struct SettingsSide: View {
 
 struct SettingsList: View {
     @Environment(ProviderStore.self) private var providers
-    @Environment(ConversationStore.self) private var store
-    @Environment(ToolRegistry.self) private var tools
     @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var beside
-    @AppStorage(HubSettings.systemPromptKey) private var instructions = ""
     @Bindable private var desk = SettingsDesk.shared
-    @State private var look = Appearance.shared
-    @State private var thinking = Thinking.now
-    @State private var pickingModel = false
-    @State private var writingPrompt = false
-    @State private var adding: AddKind?
-    @State private var deletingAll = false
     @FocusState private var searching: Bool
 
     var body: some View {
@@ -72,132 +78,91 @@ struct SettingsList: View {
             if looksFor {
                 FoundSettings().transition(.opacity)
             } else {
-                Group { models; answers; abilities; app; developer }.transition(.opacity)
+                Group { first; answers; connections; privacy; app }.transition(.opacity)
             }
         }
         .animation(Theme.Motion.quick, value: looksFor)
-        .onAppear { thinking = Thinking.now }
         .onDisappear { desk.query = "" }
-        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
-        .sheet(isPresented: $writingPrompt) { SystemPromptSheet(chat: nil) }
-        .sheet(isPresented: $pickingModel) {
-            ModelsSheet(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
-        }
-        .adds($adding)
-        .confirmationDialog("Delete all chats?", isPresented: $deletingAll, titleVisibility: .visible) {
-            Button("Delete all", role: .destructive) { store.deleteAll() }
-        }
     }
 
-    // MARK: models
-
-    private var models: some View {
-        let picked = providers.defaultModel ?? providers.resolvedDefault()
-        let accounts = providers.cloudProviders.filter { !PCLink.shared.isPC($0.id) }.count
-        return RowGroup(title: "Models") {
-            UnfoldRow(id: "model.default", value: ModelTitle.short(providers.label(picked))) {
-                ForEach(WhereItGoes.models(picked, providers), id: \.self) { m in
-                    PickRow(title: ModelTitle.short(providers.label(m)), detail: place(m), dot: leaves(m) ? Theme.Glows.thinking.a : Theme.Palette.good, isOn: m == picked) {
-                        providers.defaultModel = m
-                    }
-                }
-                ActRow(title: "All models") { pickingModel = true }
-            }
-            SwitchRow(id: "model.auto")
-            if AutoPick.shared.isOn, accounts > 0 { SwitchRow(id: "model.autoCloud").transition(.opacity) }
-            SegRow(id: "model.thinking", all: Thinking.allCases.map { ($0, $0.name) }, picked: thinking) { thinking = $0; Thinking.now = $0 }
-            page(.models, value: providers.localModels.isEmpty ? nil : "\(providers.localModels.count)")
-            page(.accounts, value: accounts == 0 ? nil : "\(accounts)")
-            page(.spending, value: SpendLedger.shared.entries.isEmpty ? nil : SpendLedger.money(SpendLedger.shared.monthTotal()))
+    private var first: some View {
+        RowGroup {
+            way(to: .profiles) { ProfilesLine() }
+            row(.look, Appearance.shared.scheme.name)
         }
     }
-
-    private func leaves(_ m: ModelRef) -> Bool { providers.provider(m.providerId)?.isCloud == true && !PCLink.shared.runs(m) }
-    private func place(_ m: ModelRef) -> String {
-        if PCLink.shared.runs(m) { return PCLink.shared.pc?.name ?? "PC" }
-        return leaves(m) ? providers.provider(m.providerId)?.name ?? "" : "On this phone"
-    }
-
-    // MARK: answers
 
     private var answers: some View {
         RowGroup(title: "Answers") {
-            GoRow(title: SettingsDesk.name("answers.instructions"), value: instructions.isEmpty ? "None" : nil) { writingPrompt = true }
-                .setting("answers.instructions")
-            page(.voice, value: NaturalVoice.speaker(providers))
-            SwitchRow(id: "answers.doubt")
-            SwitchRow(id: "answers.words")
-            SwitchRow(id: "answers.touch")
-            SwitchRow(id: "answers.ahead")
-            DarkSwitch()
-                .font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
-                .frame(minHeight: RowSpace.height)
-                .setting(AfterDark.setting)
+            row(.models, AutoPick.shared.isOn ? "Auto" : ModelTitle.short(providers.label(providers.defaultModel ?? providers.resolvedDefault())))
+            row(.answers)
+            row(.voice, NaturalVoice.speaker(providers))
         }
     }
 
-    // MARK: what it can do
-
-    private var abilities: some View {
-        RowGroup(title: "Tools") {
-            page(.tools, value: desk.isOn("tools.on") ? "\(tools.builtinEntries.filter { tools.isEnabled($0.id) }.count)" : "Off")
-            page(.connections, value: PCLink.shared.pc?.name)
-            page(.you)
-            SwitchRow(id: "privacy")
+    private var connections: some View {
+        RowGroup(title: "Connections") {
+            row(.computers, PCLink.shared.pc?.name)
+            row(.tools)
         }
     }
 
-    // MARK: the app
+    private var privacy: some View {
+        RowGroup(title: "Privacy") {
+            row(.shield, desk.isOn("privacy") ? "On" : "Off")
+            row(.memory, "\(MemoryStore.shared.memories.all.count)")
+            row(.sent)
+        }
+    }
 
     private var app: some View {
         RowGroup(title: "App") {
-            GoRow(title: SettingsDesk.name("app.profiles"), value: Skin.shared.profile?.name ?? "Standard") { router.push(.profiles) }.setting("app.profiles")
-            if PCLink.shared.pc != nil { GoRow(title: SettingsDesk.name("app.changes")) { router.push(.changes) }.setting("app.changes") }
-            SegRow(id: "look.scheme", beside: 210, all: [(.system, "Auto"), (.light, "Light"), (.dark, "Dark")], picked: look.scheme) { look.scheme = $0 }
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
-                Text(SettingsDesk.name("look.colour")).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                GlowSwatches().padding(.horizontal, -Theme.Space.s)
-            }
-            .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
-            .setting("look.colour")
-            UnfoldRow(id: "text", title: "Text") {
-                SegRow(id: "look.size", all: Appearance.TextSize.allCases.map { ($0, $0.short) }, picked: look.textSize) { look.textSize = $0 }
-                SegRow(id: "look.font", all: Appearance.FontStyle.allCases.map { ($0, $0.name) }, picked: look.font) { look.font = $0 }
-                SegRow(id: "look.messages", all: Appearance.MessageStyle.allCases.map { ($0, $0.name) }, picked: look.messageStyle) { look.messageStyle = $0 }
-                SwitchRow(id: "look.compact")
-                SwitchRow(id: "look.glow")
-                ActRow(title: SettingsDesk.name("look.reset")) { withAnimation(Theme.Motion.quick) { look.reset() } }.setting("look.reset")
-            }
-            SwitchRow(id: "app.itself")
-            SwitchRow(id: "app.touch")
-            if !AppDesk.shared.commands.isEmpty {
-                UnfoldRow(id: "app.own", value: "\(AppDesk.shared.commands.count)") { OwnCommands() }
-            }
-            SwitchRow(id: "app.lock")
-            SwitchRow(id: QuizStore.remindKey)
-            UnfoldRow(id: "app.chats", title: "Chats", value: "\(store.conversations.count)") {
-                SwitchRow(id: "answers.names")
-                GoRow(title: SettingsDesk.name("app.import")) { adding = .chats }.setting("app.import")
-                ActRow(title: SettingsDesk.name("app.delete"), danger: true) { deletingAll = true }.setting("app.delete")
-                    .disabled(store.conversations.isEmpty)
-            }
-            Updates()
+            row(.chats)
+            row(.notifications)
+            row(.books, "\(OfflineLibrary.shared.books.count)")
+            row(.updates)
+            row(.developer)
         }
-        .onChange(of: look.glowColour) { AppIcon.match(look.glowColour) }
     }
 
-    private var developer: some View { RowGroup { page(.developer) } }
+    private func row(_ p: SettingEntry.Page, _ value: String? = nil) -> some View {
+        way(to: p) { RowLine(title: p.name, value: value) { RowArrow() } }
+    }
 
-    // MARK: rows
+    /// Opens a page: beside the list on the open phone, over it otherwise.
+    private func way<Line: View>(to p: SettingEntry.Page, @ViewBuilder line: () -> Line) -> some View {
+        let line = line(), page = SettingsDesk.way(to: p)[1]
+        let isHere = beside && router.path.dropFirst().first == page
+        return Button { if beside { router.open(page, in: .settings) } else { router.push(page) } } label: { line }
+            .buttonStyle(RowStyle())
+            .background(Theme.Palette.selected.opacity(isHere ? 1 : 0))
+            .accessibilityAddTraits(isHere ? .isSelected : [])
+    }
+}
 
-    private func page(_ p: SettingEntry.Page, value: String? = nil) -> some View {
-        let here = beside && (router.path.last == .setting(p) || p == .models && router.path == [.settings])
-        return GoRow(title: p.name, value: value) {
-            if beside { router.open(.setting(p), in: .settings) } else { router.push(.setting(p)) }
+/// The one that's on, and how the first three look.
+private struct ProfilesLine: View {
+    private let shelf = ProfileShelf.shared
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Text(SettingEntry.Page.profiles.name).font(Theme.Typography.rowTitle.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+                Text(shelf.current?.name ?? ProfileGrid.standard).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+            }
+            Spacer(minLength: Theme.Space.s)
+            HStack(spacing: -12) {
+                face(nil)
+                ForEach(shelf.all.prefix(2)) { face($0) }
+            }
+            RowArrow()
         }
-        .background(Theme.Palette.selected.opacity(here ? 1 : 0))
-        .accessibilityAddTraits(here ? .isSelected : [])
+        .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+        .contentShape(Rectangle())
+    }
+
+    private func face(_ p: AppProfile?) -> some View {
+        ProfileFace(profile: p, radius: 9).frame(width: 44, height: 62)
     }
 }
 
@@ -216,11 +181,9 @@ private struct FoundSettings: View {
                     HStack(spacing: 0) {
                         Button { desk.show(e) } label: {
                             HStack(spacing: Theme.Space.m) {
-                                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                    Text(e.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2)
-                                    Text(SettingsDesk.isInFront(e) ? "Settings" : e.page.name).font(Theme.Typography.meta).foregroundStyle(Theme.Palette.textSecondary)
-                                }
-                                Spacer(minLength: Theme.Space.m)
+                                Text(e.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2)
+                                Spacer(minLength: 0)
+                                if e.page.name != e.name { Text(e.page.name).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
                                 if !e.control.flips { RowArrow() }
                             }
                             .padding(.leading, RowSpace.side).padding(.trailing, e.control.flips ? Theme.Space.m : RowSpace.side).padding(.vertical, Theme.Space.m)
@@ -239,47 +202,6 @@ private struct FoundSettings: View {
                 }
             }
             .animation(Theme.Motion.quick, value: found.map(\.id))
-        }
-    }
-}
-
-/// This build, and the way to a newer one.
-private struct Updates: View {
-    var body: some View {
-        UnfoldRow(id: "app.updates", value: build) {
-            RowLine(title: "This build", value: "\(build), \(DiagnosticsCenter.shared.gitSHA)")
-            if let made { RowLine(title: "Made", value: made.formatted(date: .abbreviated, time: .shortened)) }
-            if let testFlight = URL(string: "itms-beta://") {
-                Link(destination: testFlight) { RowLine(title: "Open TestFlight") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) } }.buttonStyle(RowStyle())
-            }
-        }
-    }
-
-    private var made: Date? {
-        guard let s = Bundle.main.object(forInfoDictionaryKey: "FMBuildTime") as? String, let t = TimeInterval(s), t > 0 else { return nil }
-        return Date(timeIntervalSince1970: t)
-    }
-    private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?" }
-}
-
-/// Things the app was shown once, by the name it does them under.
-private struct OwnCommands: View {
-    @State private var desk = AppDesk.shared
-
-    var body: some View {
-        ForEach(desk.commands) { c in
-            HStack(spacing: 0) {
-                Button { desk.play(c) } label: {
-                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                        Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                        Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
-                }
-                .buttonStyle(RowStyle())
-                CrossButton(label: "Forget \(c.name)", quiet: true) { withAnimation(Theme.Motion.quick) { desk.forget(c) } }.padding(.trailing, Theme.Space.xs)
-            }
         }
     }
 }

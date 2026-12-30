@@ -153,7 +153,7 @@ final class TalkMaker {
     private func make(_ id: UUID) async {
         guard let job = jobs[id], let r = store.recording(id) else { making = nil; return }
         var problem: Error?
-        BackgroundWork.shared.begin("talk.\(id)", title: "Two voices talk")
+        BackgroundWork.shared.begin("talk.\(id)", title: "Making a podcast")
         defer { BackgroundWork.shared.end("talk.\(id)", success: problem == nil) }
         DiagnosticsCenter.shared.doing("talk", "part \(job.next + 1)")
         do {

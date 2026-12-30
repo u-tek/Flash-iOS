@@ -17,7 +17,7 @@ enum AppTools {
                    status: { "Opening \($0["what"]?.stringValue ?? "a page")…" }, available: on)
         r.register(AppSetTool(), title: "App: settings", detail: "Change a setting for you", symbol: "slider.horizontal.3",
                    status: { "Setting \($0["setting"]?.stringValue.map(AppTools.name) ?? "a setting") to \($0["value"].map(AppTools.word) ?? "something else")…" }, available: on)
-        r.register(AppChatTool(), title: "App: chats", detail: "Name, pin, move, seal, archive or delete a chat (delete asks first)", symbol: "bubble.left.and.bubble.right",
+        r.register(AppChatTool(), title: "App: chats", detail: "Name, pin, move, archive or delete a chat, or make it private (delete asks first)", symbol: "bubble.left.and.bubble.right",
                    status: AppTools.changing, available: on)
         r.register(AppUndoTool(), title: "App: undo", detail: "Take back the last change", symbol: "arrow.uturn.backward", status: { _ in "Putting it back…" }, available: on)
         r.register(ProfileReadTool(), title: "Profiles: look", detail: "See how the app can be changed, and what a profile has", symbol: "theatermasks", status: { _ in "Looking at the app…" }, available: on)
@@ -30,6 +30,7 @@ enum AppTools {
     /// "Pinning “Trip to Rome”…"
     static func changing(_ a: JSONValue) -> String {
         let what: String = a["chat"]?.stringValue.map { "“\($0)”" } ?? "this chat"
+        if a["action"]?.stringValue == "seal" { return "Making \(what) private…" }
         let does: String = switch a["action"]?.stringValue {
         case "rename": "Naming"
         case "pin": "Pinning"
@@ -37,7 +38,6 @@ enum AppTools {
         case "archive": "Archiving"
         case "delete": "Deleting"
         case "move": "Moving"
-        case "seal": "Sealing"
         default: "Changing"
         }
         return "\(does) \(what)…"
@@ -45,6 +45,9 @@ enum AppTools {
 
     @MainActor static func name(_ id: String) -> String { SettingsDesk.shared.entries.first { $0.id == id }?.name ?? id }
     static func word(_ v: JSONValue) -> String { v.stringValue ?? v.boolValue.map { $0 ? "on" : "off" } ?? v.jsonString }
+
+    /// The ids of the app's places, with the name the user sees where that's another.
+    static let places = AppPlace.allCases.map { p in p.name.lowercased() == p.rawValue ? p.rawValue : "\(p.rawValue), called \(p.name)" }.joined(separator: "; ")
 
     static let words: JSONValue = ["type": "string"]
     static func takes(_ p: [String: JSONValue], _ required: [String]) -> JSONValue {
@@ -85,21 +88,21 @@ struct AppFindTool: AgentTool {
             var s = "\(e.id): \(e.name) (Settings, \(e.page.name))"
             if let all = AppDesk.choices[e.id] { s += ", now \(AppDesk.value(e.id) ?? "?"), one of \(all.map(\.id).joined(separator: ", "))" }
             // nor is it told how it stands
-            else if e.id == AfterDark.setting { s += ", flirting in words in a chat, nothing to do with dark mode. Only the user can switch it, and then move its slider in the chat (Mood, in the menu under the model’s name). Open it with app_open" }
+            else if e.id == AfterDark.setting { s += ", flirting in words in a chat, nothing to do with dark mode. Only the user can switch it, and then move its slider in the chat (Tone, in the chat’s “…”). Open it with app_open" }
             else if e.control.flips { s += ", \(desk.isOn(e.id) ? "on" : "off")" }
             else { s += ", open it with app_open" }
             return s
         }
         let l = q.lowercased()
-        out += AppPlace.allCases.filter { l.contains($0.name.lowercased()) }.map { "place: \($0.rawValue)" }
+        out += AppPlace.allCases.filter { l.contains($0.name.lowercased()) || l.contains($0.rawValue) }.map { "place: \($0.rawValue)" }
         out += ProfileShelf.shared.all.filter { $0.name.localizedCaseInsensitiveContains(q) || l.contains("profile") }.map { "profile: \($0.name)\($0.id == ProfileShelf.shared.active ? " (on)" : "")" }
-        return ToolOutput(out.isEmpty ? "Nothing in the app is called that. Places: \(AppPlace.allCases.map(\.rawValue).joined(separator: ", "))." : out.joined(separator: "\n"))
+        return ToolOutput(out.isEmpty ? "Nothing in the app is called that. Places: \(AppTools.places)." : out.joined(separator: "\n"))
     }
 }
 
 struct AppOpenTool: AgentTool {
     var spec: ToolSpec {
-        ToolSpec(name: "app_open", description: "Open something in this app for the user: a place (\(AppPlace.allCases.map(\.rawValue).joined(separator: ", "))), a setting by its id, or a chat by what it’s about.",
+        ToolSpec(name: "app_open", description: "Open something in this app for the user: a place (\(AppTools.places)), a setting by its id, or a chat by what it’s about.",
                  parameters: AppTools.takes(["what": AppTools.words], ["what"]))
     }
     func run(_ a: JSONValue, context: ToolContext) async throws -> ToolOutput { await Self.open(a["what"]?.stringValue ?? "", context.conversationId) }
@@ -146,7 +149,7 @@ struct AppSetTool: AgentTool {
 
 struct AppChatTool: AgentTool {
     var spec: ToolSpec {
-        ToolSpec(name: "app_chat", description: "Do something with a chat of the user’s: rename (value: the name), pin, unpin, archive, delete, move (value: a project, or “none”), seal (nothing of it leaves the phone any more; only the user can undo that).",
+        ToolSpec(name: "app_chat", description: "Do something with a chat of the user’s: rename (value: the name), pin, unpin, archive, delete, move (value: a project, or “none”), seal (makes it private, called sealed before: nothing of it leaves the phone any more; only the user can undo that).",
                  parameters: AppTools.takes(["action": ["type": "string", "enum": ["rename", "pin", "unpin", "archive", "delete", "move", "seal"]],
                                              "chat": AppTools.says("which one, by its title or what it’s about. Leave out for this one."), "value": AppTools.words], ["action"]))
     }

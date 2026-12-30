@@ -44,7 +44,7 @@ enum ProviderFactory {
             return Resolved(provider: provider, label: ref.model, supportsTools: true, supportsAttachments: true)
         case .onDevice:
             guard let m = providers.localModels.first(where: { $0.name == ref.model }) else {
-                throw ProviderError("The on-device model \(ref.model) isn't downloaded. Get it under Settings → On-device models.")
+                throw ProviderError("The on-device model \(ref.model) isn't downloaded. Get it under Settings → Models.")
             }
             let effort = UserDefaults.standard.string(forKey: QwenPrompt.effortKey) ?? QwenPrompt.defaultEffort
             if m.engine == .forge {

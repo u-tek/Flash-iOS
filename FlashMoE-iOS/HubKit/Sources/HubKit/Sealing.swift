@@ -57,7 +57,7 @@ public enum Sealing {
     }
 
     /// Said by whatever a sealed chat turned down.
-    public static let word = "This chat is sealed."
+    public static let word = "This chat is private."
 
     /// Another machine on the user's network isn't one of them: nothing says whose it is.
     private static func stays(_ p: SentPlace) -> Bool {

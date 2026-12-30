@@ -117,16 +117,12 @@ struct SourceColumnHost: View {
 
     // MARK: what goes with a chat
 
-    /// The choice of what stands beside it, a report to share, and the way to put it away.
+    /// The choice of what stands beside it, and the way to put it away.
     private func tabs(_ kinds: [BesideKind], _ picked: BesideKind, _ ask: AskModel, _ chat: UUID) -> some View {
         HStack(spacing: Theme.Space.s) {
             if kinds.count > 1 {
                 Seg(all: kinds.map { (value: $0, name: name($0, ask)) }, picked: picked) { show($0, ask, chat) }
             } else { Spacer(minLength: 0) }
-            if let r = ask.report {
-                ShareLink(item: r) { Image(systemName: "square.and.arrow.up").modifier(HeadIcon()) }
-                    .accessibilityLabel("Share the report")
-            }
             Button { putAway(ask) } label: { Image(systemName: "sidebar.right").modifier(HeadIcon()) }
                 .accessibilityLabel("Close")
         }
@@ -324,14 +320,13 @@ private struct BesidePage: View {
             HStack(spacing: Theme.Space.s) {
                 CrossButton(action: close)
                 Text(name).font(Theme.Typography.rowTitle).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
-                Group {
+                MoreMenu {
                     switch page {
-                    case .file(let f): ShareFile(file: f, chat: chat)
-                    case .recording(let id): if let r = recordings.recording(id) { ShareRecording(recording: r) }
+                    case .file(let f): FileActions(file: f, chat: chat)
+                    case .recording(let id): if let r = recordings.recording(id) { RecordingActions(recording: r) }
                     default: EmptyView()
                     }
                 }
-                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
             }
             .foregroundStyle(Theme.Palette.text)
             .padding(.horizontal, Theme.Space.s)

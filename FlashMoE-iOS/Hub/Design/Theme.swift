@@ -47,8 +47,6 @@ enum Theme {
         static let surfaceStrong = Color(light: (0x10121A, 0.09), dark: (0xFFFFFF, 0.12))
         /// Thin borders and dividers.
         static let hairline = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.09))
-        /// over a page that's been moved aside
-        static let shade = Color(light: (0x141E3C, 0.24), dark: (0x000000, 0.5))
         static let hairlineStrong = Color(light: (0x10121A, 0.14), dark: (0xFFFFFF, 0.15))
 
         // MARK: text
@@ -63,7 +61,7 @@ enum Theme {
         static let textTertiary = Color(light: 0x5A6172, dark: 0x929296)
 
         // MARK: roles
-        /// your messages when Settings → Appearance → Messages is Bubble
+        /// your messages when Settings → Look → Your messages is Bubble
         static var userBubble: Color { surface }
         /// a selected chip or row
         static let selected = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.13))
@@ -118,7 +116,6 @@ enum Theme {
         static var surface: Color { own(.surface, Base.surface) }
         static var surfaceStrong: Color { own(.surfaceStrong, Base.surfaceStrong) }
         static var hairline: Color { own(.hairline, Base.hairline) }
-        static var shade: Color { Base.shade }
         static var hairlineStrong: Color { own(.hairlineStrong, Base.hairlineStrong) }
         static var text: Color { own(.text, Base.text) }
         static var textSecondary: Color { own(.textSecondary, Base.textSecondary) }
@@ -204,8 +201,6 @@ enum Theme {
         static var tile: CGFloat { 22 * Skin.shared.corners }
         static var control: CGFloat { 12 * Skin.shared.corners }
         static var small: CGFloat { 8 * Skin.shared.corners }
-        /// the Home menu's glass pane
-        static var panel: CGFloat { 34 * Skin.shared.corners }
         /// small glass panes
         static var pane: CGFloat { 30 * Skin.shared.corners }
         /// a picture on the Create page
@@ -235,7 +230,7 @@ enum Theme {
         static var dot: CGFloat { 15 * Skin.shared.space }
         /// the ask box's distance from the screen's sides
         static var askBox: CGFloat { 12 * Skin.shared.space }
-        /// gap between messages in a chat (Settings → Appearance → Compact)
+        /// gap between messages in a chat (Settings → Look → Compact spacing)
         static var message: CGFloat { (Appearance.shared.compact ? 12 : 20) * Skin.shared.space }
         /// between one question and the next
         static var turn: CGFloat { 40 * Skin.shared.space }
@@ -281,9 +276,6 @@ enum Theme {
         static var hero: Font { Skin.shared.type(size: 68, .thin) }
         /// a message written your way
         static var sample: Font { Skin.shared.type(size: 26, .medium) }
-        /// how long tonight's work takes, and its units
-        static var nightTotal: Font { Skin.shared.type(size: 60, .thin) }
-        static var nightUnit: Font { Skin.shared.type(size: 25, .light) }
         /// a second headline number (free memory)
         static var heroSmall: Font { Skin.shared.type(size: 52, .thin) }
         /// Dot-matrix digits for live readouts (speed, tokens, memory).
@@ -292,27 +284,10 @@ enum Theme {
         }
     }
 
-    /// The panel under the page: search, the places and your chats.
-    enum Panel {
-        static let width: CGFloat = 334
-        /// on the Duo's cover
-        static let cover: CGFloat = 374
-        static let edge: CGFloat = 20
-        /// how far it comes in with the page
-        static let slide: CGFloat = 70
-        /// the moved page's corners
-        static let corner: CGFloat = 44
-    }
-
     enum Size {
         /// the square before a chat, a model, a project
         static let tile: CGFloat = 42
-        /// a place in the panel
-        static let place: CGFloat = 74
-        static let placeSmall: CGFloat = 52
         static let searchField: CGFloat = 46
-        /// a choice you can slide along
-        static let seg: CGFloat = 40
         /// round buttons in the ask box and the menus
         static let iconButton: CGFloat = 44
         /// a row in a glass pane
@@ -351,7 +326,7 @@ enum Theme {
         static var page: Animation { Skin.shared.spring(0.42, 0.88) }
         /// what unfolds or changes its height: comes to rest without going past
         static var pane: Animation { Skin.shared.spring(0.46, 1) }
-        /// a choice sliding to its place, a row under a swipe
+        /// a choice sliding to its place
         static var quick: Animation { Skin.shared.spring(0.34, 0.76) }
         /// a menu growing out of what was tapped
         static var pop: Animation { Skin.shared.spring(0.38, 0.74) }

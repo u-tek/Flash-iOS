@@ -1,5 +1,5 @@
 /*
- * SkillEditor.swift — the skills in Settings, About you, and the sheet where one is written or
+ * SkillEditor.swift — the skills in Settings → Memory, and the sheet where one is written or
  * changed by hand: its name, when it applies, the steps. SkillStore keeps them.
  */
 

@@ -67,7 +67,7 @@ enum BuiltinTools {
                           available: { !SSHHosts.all.isEmpty })
         registry.register(PCAgentStatusTool(), title: "Coding agent progress", detail: "Check what the coding agent on your PC is doing",
                           symbol: "hammer.circle", status: { _ in "Checking the coding agent…" }, available: { !SSHHosts.all.isEmpty })
-        registry.register(RunShortcutTool(), title: "Shortcuts", detail: "Run your Shortcuts: smart home, messages, reminders… (set them up in Settings → Shortcuts)",
+        registry.register(RunShortcutTool(), title: "Shortcuts", detail: "Run your Shortcuts: smart home, messages, reminders… (set them up in Settings → Tools)",
                           symbol: "square.2.layers.3d", status: { "Running shortcut \($0["name"]?.stringValue ?? "")…" },
                           available: { UserShortcuts.usable })
         registry.register(CalendarEventsTool(), title: "Calendar: read", detail: "Your events, for briefings and planning", symbol: "calendar",
@@ -97,7 +97,7 @@ enum BuiltinTools {
                           available: { UserDefaults.standard.bool(forKey: "hub.photos.indexed") })
         registry.register(FindTool(), title: "Find", detail: "Look in your chats, files and recordings", symbol: "text.magnifyingglass",
                           status: { "Looking for “\($0["query"]?.stringValue ?? "")”…" })
-        registry.register(OfflineLookupTool(), title: "Offline library", detail: "Look things up in Wikipedia on this phone, no internet needed",
+        registry.register(OfflineLookupTool(), title: "Offline books", detail: "Look things up in Wikipedia on this phone, no internet needed",
                           symbol: "books.vertical", status: { "Looking up \($0["query"]?.stringValue ?? "")…" },
                           available: { ZimShelf.shared.hasBooks })
         // the phone's own: alarms and timers, the document camera, the translator

@@ -45,8 +45,7 @@ struct JournalMonthView: View {
         }
         .softTop()
         .screenBackground()
-        .navigationTitle("My month")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName("My month")
         .task(id: Source(first: first, entries: store.entries)) { await count(first) }
         // a picture may have been deleted while it was shown large
         .task(id: Shelf(first: first, isShown: show != nil)) { await look(first) }

@@ -31,14 +31,15 @@ extension View {
     /// - least: how small it can be made. Unsaid, it may get narrower but not lower.
     /// - tall: false for something in a column: only as high as it is, like `.frame(maxWidth: .infinity, alignment:)`.
     ///   It goes to a side of a book, and stays where it is on a laptop.
+    /// - flat: it has its side on the open phone as well when it lies flat.
     func clearOfFold(_ use: Fold.Use = .controls, at place: UnitPoint = .bottom, margin: CGFloat = 0,
-                     near: CGPoint? = nil, least: CGSize? = nil, tall: Bool = true) -> some View {
-        modifier(ClearOfFold(use: use, place: place, margin: margin, near: near, least: least, fillsHeight: tall))
+                     near: CGPoint? = nil, least: CGSize? = nil, tall: Bool = true, flat: Bool = false) -> some View {
+        modifier(ClearOfFold(use: use, place: place, margin: margin, near: near, least: least, fillsHeight: tall, flat: flat))
     }
 
     /// Instead of `.readableWidth()`, for a bar or a player on a page as wide as the screen.
-    func readableOffFold(_ width: CGFloat = Theme.Size.readableWidth, margin: CGFloat = 0, near: CGPoint? = nil) -> some View {
-        frame(maxWidth: width).clearOfFold(at: .center, margin: margin, near: near, tall: false)
+    func readableOffFold(_ width: CGFloat = Theme.Size.readableWidth, margin: CGFloat = 0, near: CGPoint? = nil, flat: Bool = false) -> some View {
+        frame(maxWidth: width).clearOfFold(at: .center, margin: margin, near: near, tall: false, flat: flat)
     }
 }
 
@@ -49,13 +50,14 @@ private struct ClearOfFold: ViewModifier {
     let near: CGPoint?
     let least: CGSize?
     let fillsHeight: Bool
+    let flat: Bool
     @State private var here = Fold.none
 
     func body(content: Content) -> some View {
         OffFold(fold: here.way == .book ? here.thinner(by: margin) : here, use: use, place: place, near: near, least: least, fillsHeight: fillsHeight) { content }
             // only as high as it is, it can't go above or below a lying fold; and in a page that
             // scrolls, where that is changes with every step
-            .fromFold(Fold.self, { [fillsHeight] own, _ in own.way == .book || fillsHeight ? own : .none }, to: { here = $0 })
+            .fromFold(Fold.self, flat: flat, { [fillsHeight] own, _ in own.way == .book || fillsHeight ? own : .none }, to: { here = $0 })
             .movesWithFold(here)
     }
 }
@@ -209,8 +211,9 @@ private struct FoldHalves: Layout {
 
 // MARK: - a grid
 
-/// A LazyVGrid with as many columns on one side of the fold as on the other, all as wide. `least`
-/// is the narrowest a column gets then; `count` is how many there are flat, when that's fixed.
+/// A LazyVGrid with as many columns on one side of the fold as on the other, all as wide, also on
+/// the open phone when it lies flat. `least` is the narrowest a column gets then; `count` is how many
+/// there are without a fold, when that's fixed.
 struct FoldGrid<Content: View>: View {
     private let columns: [GridItem]
     private let least: CGFloat
@@ -240,7 +243,7 @@ struct FoldGrid<Content: View>: View {
         LazyVGrid(columns: split.map { $0.items(gap: gap, as: columns.first?.alignment) } ?? columns, alignment: alignment, spacing: rows) { content }
             .padding(.leading, split?.leading ?? 0)
             .padding(.trailing, split?.trailing ?? 0)
-            .fromFold(Fold.Columns?.self, { [least, count, gap] own, size in
+            .fromFold(Fold.Columns?.self, flat: true, { [least, count, gap] own, size in
                 own.columns(across: CGRect(origin: .zero, size: size), least: least, count: count, gap: gap)
             }, to: { split = $0; parted($0) })
             .movesWithFold(split)

@@ -182,13 +182,19 @@ public struct LanguageStudy: Sendable {
     /// What can be done here, on this phone, now, in the order of the list.
     public var possible: [LanguageActivity] { activities.filter { $0.missing(there).isEmpty } }
 
+    /// Whether that one can be, also without some of what's there. Nil: this language has none like it.
+    public func can(_ id: String, without: Set<LanguageNeed> = []) -> Bool? {
+        guard let missing = activities.first(where: { $0.id == id })?.missing(there.subtracting(without)) else { return nil }
+        return missing.contains { !$0.isDisjoint(with: [.characters, .tones, .accents]) } ? nil : missing.isEmpty
+    }
+
     /// By its id or what else it's called.
     public func activity(_ name: String) -> LanguageActivity? {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return activities.first { $0.id == n } ?? activities.first { $0.name.lowercased() == n || $0.called.contains(n) || $0.family == n }
     }
 
-    /// "Recall 8 words"
+    /// "8 words from memory"
     public func line(_ step: LanguageStep) -> String { activity(step.activity)?.line(step) ?? step.activity }
 
     /// An activity with words somebody chose. Of those only what can be asked this way; nil: it can't be done here, or with none of them.

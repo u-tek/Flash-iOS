@@ -1,7 +1,7 @@
 /*
- * LearnWall.swift — what's behind today's sheet: the column of the days, with the words that were met, the stories, talks and
- * photos, to be opened again; and the page of all known words, solid, bright where they're sure and faint where they're
- * being lost. A row of that page is one Text, so thousands of words scroll like a book. What Find doesn't mean goes dim.
+ * LearnWall.swift — behind Words on the Learn page: the days, the last one first, with the words that were met, the stories,
+ * talks and photos, to be opened again; and the page of all known words, solid, bright where they're sure and faint where
+ * they're being lost. A row of that page is one Text, so thousands of words scroll like a book. What Find doesn't mean goes dim.
  */
 
 import HubKit
@@ -13,9 +13,6 @@ struct LearnWall: View {
     let desk: LearnDesk
     let find: LearnFind
     let shows: Part
-    /// What the bar covers, and what the sheet leaves free of itself.
-    let top: CGFloat
-    let bottom: CGFloat
     @State private var store = LearnStore.shared
     @State private var days: [LearnDay] = []
     @State private var rows = LearnRows()
@@ -27,35 +24,33 @@ struct LearnWall: View {
     private struct Setting: Equatable { let kept: [LearnKept]; let width: CGFloat }
 
     private var isApart: Bool { desk.pack?.hasSpaces == true }
-    private var cell: CGFloat { shows == .both ? 28 : 42.5 }
+    private static let cell: CGFloat = 44
 
     var body: some View {
         ScrollViewReader { to in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if shows != .days { words }
-                    if shows == .both, !rows.all.isEmpty { Color.clear.frame(height: Theme.Space.xl) }
                     if shows != .words { ForEach(days) { d in day(d).id(d.id) } }
+                    if shows != .days { words }
                 }
-                .padding(.horizontal, Theme.Space.page)
-                .padding(.top, top + Theme.Space.m)
-                .padding(.bottom, bottom + Theme.Space.xl)
+                .padding(.leading, shows == .days ? Theme.Space.wideEdge : Theme.Space.page).padding(.trailing, Theme.Space.page)
+                .padding(.vertical, Theme.Space.xl)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width - 2 * Theme.Space.page } action: { width = $0 }
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(shows == .days ? .bottom : .top)
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top + 24)
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Theme.Space.xl)
                     Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Theme.Space.xl)
                 }
             }
             .onChange(of: find) { _, f in seek(f, to) }
         }
         .task(id: store.days) {
             let all = store.days
-            let d = await Task.detached(priority: .userInitiated) { all.days() }.value
+            let d = await Task.detached(priority: .userInitiated) { Array(all.days().reversed()) }.value
             if !Task.isCancelled { days = d }
         }
         .task(id: Setting(kept: desk.kept, width: width)) { await lay() }
@@ -63,15 +58,15 @@ struct LearnWall: View {
 
     /// The page is broken into rows away from the screen.
     private func lay() async {
+        reading = Dictionary(desk.kept.map { ($0.item, $0.reading) }, uniquingKeysWith: { a, _ in a })
         guard shows != .days, width > 40 else { return }
-        let kept = desk.kept, w = Double(width), c = Double(cell), apart = isApart, pack = desk.pack, size = letter
+        let kept = desk.kept, w = Double(width), c = Double(Self.cell), apart = isApart, pack = desk.pack, size = letter
         let font = Self.face(size, pack)
         let made = await Task.detached(priority: .userInitiated) {
             let t = kept.map(\.item.text)
             return apart ? LearnRow.spaced(t, width: w, gap: 14) { Double(($0 as NSString).size(withAttributes: [.font: font.value]).width) + 1 } : LearnRow.solid(t, perLine: Int(w / c), cell: c)
         }.value
         guard !Task.isCancelled else { return }
-        reading = Dictionary(kept.map { ($0.item, $0.reading) }, uniquingKeysWith: { a, _ in a })
         rows = LearnRows(all: made, kept: kept)
     }
 
@@ -79,13 +74,13 @@ struct LearnWall: View {
     private static func face(_ size: CGFloat, _ p: LanguagePack?) -> Face {
         Face(value: (p?.short == "zh" ? UIFont(name: "STKaitiSC-Regular", size: size) : nil) ?? .systemFont(ofSize: size))
     }
-    private var letter: CGFloat { isApart ? (shows == .both ? 19 : 24) : cell - 4 }
+    private var letter: CGFloat { isApart ? 24 : Self.cell - 4 }
 
     // MARK: the page of words
 
     private var words: some View {
         ForEach(rows.all) { r in
-            LearnRowView(row: r, kept: rows.kept, find: find, letter: letter, cell: isApart ? nil : cell, pack: desk.pack) { desk.open($0) }
+            LearnRowView(row: r, kept: rows.kept, find: find, letter: letter, cell: isApart ? nil : Self.cell, pack: desk.pack) { desk.open($0) }
                 .equatable()
                 .id(r.id)
         }
@@ -103,7 +98,7 @@ struct LearnWall: View {
             }.value
             guard !Task.isCancelled else { return }
             if let row { withAnimation(Theme.Motion.page) { to.scrollTo(row, anchor: .center) } }
-            else if shows != .words, let d = days.last(where: { d in d.events.contains { fits($0, d, f) } }) { withAnimation(Theme.Motion.page) { to.scrollTo(d.id, anchor: .center) } }
+            else if shows != .words, let d = days.first(where: { d in d.events.contains { fits($0, d, f) } }) { withAnimation(Theme.Motion.page) { to.scrollTo(d.id, anchor: .center) } }
         }
     }
 
@@ -121,27 +116,43 @@ struct LearnWall: View {
     private func day(_ d: LearnDay) -> some View {
         let words = d.events.filter { $0.what == .word }, rest = d.events.filter { $0.what != .word }, any = find.isEmpty || d.events.contains { fits($0, d, find) }
         return VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text(name(d)).font(LearnLook.words(15)).foregroundStyle(Theme.Palette.textSecondary).opacity(any ? 1 : 0.13).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(name(d)).font(LearnLook.words(17)).fontWeight(.semibold).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Theme.Space.m)
+                MoreMenu(of: name(d)) { ForEach(d.events) { drop($0) } }
+            }
+            .opacity(any ? 1 : 0.13)
             if !words.isEmpty {
-                Wrap(gap: Theme.Space.m) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: isApart ? 150 : 100), spacing: Theme.Space.m, alignment: .topLeading)], alignment: .leading, spacing: Theme.Space.xl) {
                     ForEach(words) { e in
-                        Button { desk.open(e) } label: {
-                            Text(e.title).font(LearnLook.letters(d.isMonth ? 34 : isApart ? 30 : 46, desk.pack)).foregroundStyle(Theme.Palette.text).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press).opacity(fits(e, d, find) ? d.isMonth ? 0.7 : 1 : 0.13)
-                        .accessibilityHint(e.own)
-                        .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { desk.remove(e) } }
+                        Button { desk.open(e) } label: { word(e) }
+                            .buttonStyle(.press).opacity(fits(e, d, find) ? 1 : 0.13)
+                            .contextMenu { drop(e) }
                     }
                 }
             }
             ForEach(rest) { e in
                 Button { desk.open(e) } label: { card(e) }
                     .buttonStyle(.press).opacity(fits(e, d, find) ? 1 : 0.13)
-                    .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { desk.remove(e) } }
+                    .contextMenu { drop(e) }
             }
         }
         .padding(.bottom, Theme.Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func drop(_ e: LearnEvent) -> some View { Button("Delete \(e.title)", systemImage: "trash", role: .destructive) { desk.remove(e) } }
+
+    private func word(_ e: LearnEvent) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(e.title).font(LearnLook.letters(isApart ? 22 : 40, desk.pack)).foregroundStyle(Theme.Palette.text)
+            if let r = reading[e.item], !r.isEmpty { Text(r).foregroundStyle(LearnLook.reading) }
+            Text(e.own).foregroundStyle(isApart ? LearnLook.reading : Theme.Palette.text).lineLimit(2)
+        }
+        .font(LearnLook.words(15))
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private func card(_ e: LearnEvent) -> some View {
@@ -209,7 +220,7 @@ private struct LearnRowView: View, Equatable {
 
     var body: some View {
         text.font(LearnLook.letters(letter, pack)).lineLimit(1).fixedSize()
-            .frame(maxWidth: .infinity, minHeight: cell ?? letter * 1.5, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.iconButton, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { p in if let w = row.word(at: Double(p.x)), kept.indices.contains(w) { open(kept[w]) } }
             .accessibilityChildren {
@@ -232,26 +243,6 @@ private struct LearnRowView: View, Equatable {
             out += s
         }
         return Text(out)
-    }
-}
-
-/// The last day somebody learned on, over the edge of the sheet.
-struct LearnLast: View {
-    let days: LearnDays
-    let pack: LanguagePack?
-
-    var body: some View {
-        let words = days.events.suffix(60).filter { $0.what == .word }, today = Calendar.current.startOfDay(for: Date())
-        if let last = words.last(where: { $0.at < today }) ?? words.last {
-            let same = words.filter { Calendar.current.isDate($0.at, inSameDayAs: last.at) }.suffix(2)
-            HStack(spacing: Theme.Space.m) {
-                Text(last.at < today ? last.at.formatted(.dateTime.weekday(.abbreviated)) : "Today").font(LearnLook.words(15)).foregroundStyle(Theme.Palette.textSecondary)
-                ForEach(Array(same)) { e in Text(e.title).font(LearnLook.letters(23, pack)).foregroundStyle(Theme.Palette.text) }
-            }
-            .lineLimit(1)
-            .opacity(0.62)
-            .accessibilityHidden(true)
-        }
     }
 }
 

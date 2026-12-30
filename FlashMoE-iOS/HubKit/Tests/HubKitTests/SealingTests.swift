@@ -41,7 +41,7 @@ final class SealingTests: XCTestCase {
         log.seal(chat, true)
         try SentFrom.$now.withValue(SentFrom(chat: chat)) {
             for h in ["api.openai.com", "192.168.1.5", "html.duckduckgo.com"] {
-                XCTAssertThrowsError(try log.leaves(.model, to: h) { [] }, h) { XCTAssertEqual(($0 as? ProviderError)?.message, "This chat is sealed.") }
+                XCTAssertThrowsError(try log.leaves(.model, to: h) { [] }, h) { XCTAssertEqual(($0 as? ProviderError)?.message, "This chat is private.") }
             }
             XCTAssertNoThrow(try log.leaves(.model, to: "100.90.1.2") { [] })
             XCTAssertNoThrow(try log.leaves(.model, to: "127.0.0.1") { [] })

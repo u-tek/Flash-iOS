@@ -199,6 +199,15 @@ final class PCLink {
         }
     }
 
+    /// What it's called on this phone.
+    func rename(_ name: String) {
+        guard let pc = box.pc, !name.isEmpty else { return }
+        box.pc?.name = name
+        let providers = HubServices.shared.providers
+        if var p = providers.provider(pc.provider) { p.name = name; providers.update(p) }
+        save()
+    }
+
     func unpair() {
         guard let old = box.pc else { return }
         hush()

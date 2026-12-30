@@ -1,11 +1,11 @@
 /*
- * Panel.swift — what's under every page on a phone and the Duo's cover: search, the places
- * to go and your chats. The page is dragged to the right to see it, and pushed back or
- * tapped to go on where you were. Going somewhere else swaps the page while it's aside.
+ * Panel.swift — the menu of a phone and the Duo's cover: search, the places to go and your chats.
+ * It's a page that comes in over the one you're on, from its button or with a drag to the right,
+ * and goes again with the cross or a drag back. Going somewhere else swaps the page under it.
  *
  * One rule for getting around: right is one step out, left is one step in. A page that
  * opened inside another goes back to it the same way (the system's own swipe); a place goes
- * to the panel. What the list shows is in InboxState, its rows are in ChatRows.
+ * to the menu. What the list shows is in InboxState, its rows are in ChatRows.
  */
 
 import SwiftUI
@@ -24,16 +24,16 @@ final class PanelState {
     private(set) var isOpen = false
     /// some of it can be seen
     private(set) var shows = false
-    /// how far the page has been moved aside
+    /// how far it has come in
     private(set) var x: CGFloat = 0
     /// goes up to put the cursor in its search
     private(set) var searchTick = 0
 
-    /// under the page: not on the unfolded Duo, where the list has its own room
+    /// there is one: not on the unfolded Duo, where the list has its own room
     @ObservationIgnored fileprivate(set) var isHere = true
-    /// where the page is on the screen right now, on its way or not
+    /// where it is on the screen right now, on its way or not
     @ObservationIgnored fileprivate var onScreen: CGFloat = 0
-    @ObservationIgnored fileprivate var width = Theme.Panel.width
+    @ObservationIgnored fileprivate var width: CGFloat = 400
     @ObservationIgnored fileprivate var reducesMotion = false
     /// where on the screen something moves sideways itself
     @ObservationIgnored fileprivate var keeps: [UUID: CGRect] = [:]
@@ -89,8 +89,7 @@ final class PanelState {
             past = onScreen > width / 2
             shows = true
         }
-        let to = (from ?? 0) + moved
-        x = to < 0 ? 0 : to > width ? width + (to - width) * 0.16 : to
+        x = min(width, max(0, (from ?? 0) + moved))
         if (x > width / 2) != past { past.toggle(); Feel.notch() }
     }
 
@@ -109,10 +108,8 @@ final class PanelState {
 }
 
 extension EnvironmentValues {
-    /// The panel is under this page: its top bar opens it. Not where the list has its own room.
+    /// The page's top bar opens the menu. Not where the list has its own room.
     @Entry var hasPanel = false
-    /// The list can be seen, so what's at work in it moves.
-    @Entry var listMoves = true
 }
 
 extension View {
@@ -130,7 +127,7 @@ private struct SlidesItself: ViewModifier {
     }
 }
 
-// MARK: - the page over it
+// MARK: - over the page
 
 struct PanelHost: ViewModifier {
     /// false on the unfolded Duo, where the list is beside the page
@@ -141,63 +138,35 @@ struct PanelHost: ViewModifier {
     @Environment(\.isCover) private var cover
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var width: CGFloat { cover ? Theme.Panel.cover : Theme.Panel.width }
-
     func body(content: Content) -> some View {
         let shows = on && panel.shows
-        let x = on ? panel.x : 0
-        let part = min(1, max(0, x / width))
         content
             .environment(\.hasPanel, on)
             .accessibilityHidden(shows && panel.isOpen)
-            .overlay { if shows { PageAside(part: part, moves: !cover) } }
-            // on the cover the page stays and the panel comes over it: the page's buttons are in
-            // the clock's column there, which doesn't move
-            .modifier(Moved(x: x, moves: !cover))
-            .gesture(PagePan(begins: begins, moved: { panel.drag($0) }, ended: { panel.drop($0) }))
-            .background(alignment: .leading) {
-                if shows, !cover {
-                    under
-                        .offset(x: reduceMotion ? 0 : (part - 1) * Theme.Panel.slide)
-                        .opacity(0.25 + Double(part) * 0.75)
-                }
-            }
-            .background { if shows, !cover { Theme.Palette.background.ignoresSafeArea() } }
-            .overlay(alignment: .leading) {
-                if shows, cover {
-                    under
-                        .background { Theme.Palette.background.ignoresSafeArea() }
-                        .overlay(alignment: .trailing) { Theme.Palette.hairline.frame(width: 1).ignoresSafeArea() }
-                        .offset(x: x - width - 1)
-                }
-            }
-            .onChange(of: width, initial: true) { _, w in
+            // to the right from a place
+            .gesture(PagePan(begins: { $0 && on && router.path.count <= 1 }, moved: { panel.drag($0) }, ended: { panel.drop($0) }))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                 panel.width = w
                 if panel.isOpen { panel.open() }
+            }
+            .overlay {
+                if shows {
+                    PanelView(list: list)
+                        // the cover's column keeps the page's buttons, and the menu's among them
+                        .background { Backdrop().ignoresSafeArea(edges: cover ? [.vertical, .leading] : .all) }
+                        .modifier(ComesIn(x: panel.x, width: panel.width))
+                        .gesture(PagePan(begins: { !$0 && panel.isOpen }, moved: { panel.drag($0) }, ended: { panel.drop($0) }))
+                }
             }
             .onChange(of: reduceMotion, initial: true) { _, r in panel.reducesMotion = r }
             .onChange(of: on, initial: true) { panel.isHere = on; if !on { panel.leave() } }
     }
-
-    /// A drag on it closes it too, where no row wants it.
-    private var under: some View {
-        PanelView(list: list)
-            .frame(width: width)
-            .gesture(PagePan(begins: { !$0 && panel.isOpen }, moved: { panel.drag($0) }, ended: { panel.drop($0) }))
-    }
-
-    /// To the right from a place, or either way once it's aside.
-    private func begins(_ right: Bool) -> Bool {
-        guard on else { return false }
-        if panel.isOpen { return true }
-        return right && router.path.count <= 1 && !AskStage.shared.menuOpen
-    }
 }
 
-/// Moves the page, and remembers where it is while it's on its way.
-private struct Moved: ViewModifier, @preconcurrency Animatable {
+/// Moves the menu in from the left, and remembers where it is while it's on its way.
+private struct ComesIn: ViewModifier, @preconcurrency Animatable {
     var x: CGFloat
-    let moves: Bool
+    let width: CGFloat
     var animatableData: CGFloat {
         get { x }
         set { x = newValue }
@@ -205,57 +174,7 @@ private struct Moved: ViewModifier, @preconcurrency Animatable {
 
     func body(content: Content) -> some View {
         PanelState.shared.onScreen = x
-        return content.offset(x: moves ? x : 0)
-    }
-}
-
-/// The moved page: darker, with its corners rounded by the panel's colour (a mask would have
-/// the whole page drawn twice), and a soft edge. Tap it to go back.
-private struct PageAside: View {
-    let part: CGFloat
-    let moves: Bool
-
-    var body: some View {
-        let r = Theme.Panel.corner * min(1, part * 6)
-        ZStack(alignment: .leading) {
-            Theme.Palette.shade.opacity(part)
-                .contentShape(Rectangle())
-                .onTapGesture { PanelState.shared.close() }
-                .allowsHitTesting(PanelState.shared.isOpen)
-                .accessibilityElement()
-                .accessibilityLabel("Back to the page")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { PanelState.shared.close() }
-            if moves {
-                VStack(spacing: 0) {
-                    Notch().frame(width: r, height: r)
-                    Spacer(minLength: 0)
-                    Notch().frame(width: r, height: r).scaleEffect(x: 1, y: -1)
-                }
-                .foregroundStyle(Theme.Palette.background)
-                .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .leading) {
-            if moves {
-                LinearGradient(colors: [.black.opacity(0), .black.opacity(0.16)], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 28).offset(x: -28).opacity(part)
-                    .allowsHitTesting(false)
-            }
-        }
-        .ignoresSafeArea()
-    }
-
-    /// What's outside a round corner at the top left.
-    private struct Notch: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { p in
-                p.move(to: CGPoint(x: r.minX, y: r.minY))
-                p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-                p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY), control: CGPoint(x: r.minX + r.width * 0.12, y: r.minY + r.height * 0.12))
-                p.closeSubpath()
-            }
-        }
+        return content.offset(x: min(0, x - width))
     }
 }
 
@@ -272,7 +191,6 @@ private struct PagePan: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.maximumNumberOfTouches = 1
-        pan.name = PagePanName.page
         pan.delegate = context.coordinator
         return pan
     }
@@ -280,7 +198,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
     func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { context.coordinator.begins = begins }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        // in the window: the page moves with the finger, and its own points with it
+        // in the window: the menu moves with the finger, and its own points with it
         switch pan.state {
         case .began: pan.setTranslation(.zero, in: nil); moved(0)
         case .changed: moved(pan.translation(in: nil).x)
@@ -299,7 +217,7 @@ private struct PagePan: UIGestureRecognizerRepresentable {
             let v = pan.velocity(in: nil), at = pan.location(in: nil)
             guard abs(v.x) > abs(v.y) * 1.2, begins(v.x > 0) else { return false }
             if PanelState.shared.isOpen { return true }
-            return !PanelState.shared.isKept(at) && !ChatWalk.shared.takes(at, right: v.x > 0) && !Self.isTaken(pan.view?.window?.hitTest(at, with: nil), right: v.x > 0)
+            return !PanelState.shared.isKept(at) && !Self.isTaken(pan.view?.window?.hitTest(at, with: nil), right: v.x > 0)
         }
 
         /// Something under the finger moves that way itself.
@@ -320,41 +238,45 @@ private struct PagePan: UIGestureRecognizerRepresentable {
         /// The other drags on the page wait to see whether this one is it: a strip at its
         /// start, scrolling, the swipe back.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other is UIPanGestureRecognizer && !(other.delegate is RowPan.Coordinator)
+            other is UIPanGestureRecognizer
         }
     }
 }
 
-/// Opens the panel, at the top left of every place. A dot when something came in.
+/// Opens the menu, at the top left of every place, and closes it on the cover, where it stays in
+/// sight. A dot when something came in.
 struct PanelButton: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ChatRunner.self) private var runner
+    @State private var panel = PanelState.shared
 
     var body: some View {
-        Button { PanelState.shared.open() } label: {
-            Image(systemName: "line.3.horizontal")
+        let isOpen = panel.isOpen
+        Button { panel.toggle() } label: {
+            Image(systemName: isOpen ? "xmark" : "line.3.horizontal")
                 .overlay(alignment: .topTrailing) {
-                    if let c = ChatsNow(runner).waitsForYou(store.conversations)?.dot { GlowDot(color: c, size: 7).offset(x: 6, y: -5) }
+                    if !isOpen, let c = ChatsNow(runner).waitsForYou(store.conversations)?.dot { GlowDot(color: c, size: 7).offset(x: 6, y: -5) }
                 }
         }
-        .accessibilityLabel("Chats and pages")
+        .accessibilityLabel(isOpen ? "Close menu" : "Menu")
     }
 }
 
-/// A page opened from the panel is a place: its top bar has the panel's button where a page
-/// inside it has the way back.
+/// A page opened from the menu or the rail is a place: where a page inside it has the way back,
+/// its top bar has the menu's button, or nothing beside the rail.
 struct PlaceBar: ViewModifier {
     let page: AppPage
     @Environment(AppRouter.self) private var router
     @Environment(\.hasPanel) private var hasPanel
+    @Environment(\.roomForSources) private var isOpen
     /// decided once, or the bar would change while the page leaves
     @State private var isPlace: Bool?
 
     func body(content: Content) -> some View {
-        let place = hasPanel && (isPlace ?? (router.path.first == page))
+        let place = isPlace ?? (router.path.first == page)
         content
-            .navigationBarBackButtonHidden(place)
-            .toolbar { if place { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
+            .navigationBarBackButtonHidden(place || isOpen && router.path.starts(with: [.settings, page]))   // the list of Settings is beside it
+            .toolbar { if place, hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } } }
             .onAppear { if isPlace == nil { isPlace = router.path.first == page } }
     }
 }
@@ -364,71 +286,50 @@ struct PlaceBar: ViewModifier {
 struct PanelView: View {
     @Bindable var list: InboxState
     @Environment(AppRouter.self) private var router
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isCover) private var cover
+    @Environment(\.accessibilityVoiceOverEnabled) private var speaks
     @State private var panel = PanelState.shared
     /// what the screen keeps free at the bottom
     @State private var inset: CGFloat = 0
     @FocusState private var searching: Bool
+    /// The cover's column is beside it already.
+    private var trailing: CGFloat { cover ? Theme.Space.m : Theme.Space.page }
 
     var body: some View {
-        ChatRows(list: list, leading: Theme.Panel.edge, trailing: Theme.Panel.edge, current: router.openChat, open: { router.open(.chat($0)) }) {
+        ChatRows(list: list, leading: Theme.Space.page, trailing: trailing, current: router.openChat, open: { router.open(.chat($0)) }) {
             if !searching, list.search.isEmpty {
-                PlaceTiles().padding(.horizontal, Theme.Panel.edge)
+                PlaceTiles().padding(.leading, Theme.Space.page).padding(.trailing, trailing)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .animation(Theme.Motion.page, value: searching || !list.search.isEmpty)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            SearchField(text: $list.search, prompt: "Search", focus: $searching)
-                .padding(.horizontal, Theme.Panel.edge)
-                .padding(.top, cover ? Theme.Panel.edge : Theme.Space.s).padding(.bottom, Theme.Space.m)
+        .safeAreaInset(edge: .top, spacing: 0) { head }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button("New chat", systemImage: "square.and.pencil") { router.newChat() }.buttonStyle(.wideMain)
+                .padding(.leading, Theme.Space.page).padding(.trailing, trailing)
+                .padding(.top, Theme.Space.m).padding(.bottom, AskBar.gap(under: inset))   // where the ask box stands
+                .background(alignment: .top) { FootShade() }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { foot }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset = $0 }
         .overlay(alignment: .bottom) { UndoToast(list: list).padding(.bottom, Theme.Size.footBar + Theme.Space.xxl) }
-        .environment(\.listMoves, !reduceMotion)
         .modifier(InboxDialogs(list: list))
         .onChange(of: panel.searchTick) { if panel.takesCursor() { searching = true } }
         .onAppear { if panel.takesCursor() { searching = true } }
-        .onChange(of: panel.isOpen) { if !panel.isOpen { searching = false; list.search = ""; list.openRow = nil } }
+        .onChange(of: panel.isOpen) { if !panel.isOpen { searching = false; list.search = "" } }
+        .accessibilityAction(.escape) { panel.close() }
     }
 
-    private var foot: some View {
-        HStack {
-            Button { router.open(.settings) } label: {
-                Image(systemName: "gearshape").font(.system(size: 21)).foregroundStyle(Theme.Palette.text)
-                    .frame(width: Theme.Size.footBar, height: Theme.Size.footBar)
-                    .glassEffect(.regular.interactive(), in: Circle())
-                    .contentShape(Circle())
+    /// The cross is where the page's button is. On the cover that button is the cross itself, for
+    /// eyes: VoiceOver finds this one, and so do pages that have the way back there.
+    private var head: some View {
+        HStack(spacing: Theme.Space.s) {
+            if !cover || router.path.count > 1 || speaks {
+                CrossButton(label: "Close menu") { panel.close() }.padding(.leading, -Theme.Space.m)
             }
-            .buttonStyle(.press)
-            .accessibilityLabel("Settings")
-            Button { router.open(.profiles) } label: {
-                Image(systemName: Skin.shared.profile?.symbol ?? "theatermasks").font(.system(size: 20)).foregroundStyle(Theme.Palette.text)
-                    .frame(width: Theme.Size.footBar, height: Theme.Size.footBar)
-                    .glassEffect(.regular.interactive(), in: Circle())
-                    .contentShape(Circle())
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.press)
-            .accessibilityLabel("Profiles")
-            .accessibilityValue(Skin.shared.profile?.name ?? "Standard")
-            Spacer(minLength: Theme.Space.m)
-            Button { router.newChat() } label: {
-                Label("New chat", systemImage: "square.and.pencil")
-                    .font(Theme.Typography.body.weight(.semibold))
-                    .foregroundStyle(Theme.Palette.onProminent)
-                    .padding(.leading, Theme.Space.xl + 2).padding(.trailing, Theme.Space.xl + 6)
-                    .frame(height: Theme.Size.footBar)
-                    .background(Theme.Palette.prominent, in: Pill())
-                    .contentShape(Pill())
-            }
-            .buttonStyle(.press)
+            SearchField(text: $list.search, prompt: "Search chats", focus: $searching)
         }
-        .padding(.horizontal, Theme.Panel.edge)
-        .padding(.top, Theme.Space.m).padding(.bottom, AskBar.gap(under: inset))   // where the ask box stands
-        .background(alignment: .top) { FootShade() }
+        .padding(.leading, Theme.Space.page).padding(.trailing, trailing)
+        .padding(.top, cover ? Theme.Space.xl : Theme.Space.s).padding(.bottom, Theme.Space.m)
     }
 }
 
@@ -445,103 +346,40 @@ struct FootShade: View {
     }
 }
 
-/// Where there is to go. Each shows a little of what's there.
+/// Where there is to go.
 struct PlaceTiles: View {
     @Environment(AppRouter.self) private var router
-    @Environment(ConversationStore.self) private var store
-    @Environment(\.isCover) private var cover
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.s + 2), count: cover ? max(6, NavItem.places.count) : 3), spacing: Theme.Space.s + 2) {
-            ForEach(NavItem.places) { item in
-                Button { router.open(item.page) } label: { tile(item) }
-                    .buttonStyle(.press)
-                    .accessibilityLabel(item.title)
-                    .accessibilityAddTraits(router.path.first == item.page ? .isSelected : [])
-            }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.s + 2), count: 3), spacing: Theme.Space.s + 2) {
+            ForEach(NavItem.all) { tile($0) }
         }
         .padding(.bottom, Theme.Space.s)
     }
 
-    private func tile(_ item: NavPlace) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cover ? 17 : 20, style: .continuous)
-        let picture = item.item == .create && !cover ? latest : nil
-        return VStack(alignment: .leading, spacing: 0) {
-            inside(item).frame(height: 26)
-            if !cover {
-                Spacer(minLength: 0)
-                Text(item.title).font(Theme.Typography.meta.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+    private func tile(_ p: NavPlace) -> some View {
+        let isHere = router.path.first == p.page
+        return Button { router.open(p.page) } label: {
+            VStack(spacing: Theme.Space.s) {
+                icon(p).frame(height: 24)
+                    .overlay(alignment: .topTrailing) { if p.hasNew { GlowDot(color: Theme.Palette.newReply).offset(x: 6, y: -2) } }
+                Text(p.title).font(Theme.Typography.meta.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
+            .foregroundStyle(Theme.Palette.text)
+            .padding(.horizontal, Theme.Space.xs)
+            .frame(maxWidth: .infinity, minHeight: 66)
+            .background(isHere ? Theme.Palette.selected : Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(picture == nil ? Theme.Palette.text : .white)
-        .padding(.horizontal, cover ? 0 : Theme.Space.m).padding(.vertical, cover ? 0 : Theme.Space.m)
-        .frame(maxWidth: .infinity, alignment: cover ? .center : .leading)
-        .frame(height: cover ? Theme.Size.placeSmall : Theme.Size.place)
-        .background {
-            if let picture {
-                AttachmentThumb(attachment: picture, side: 100)
-                    .overlay { LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom) }
-            } else { Theme.Palette.surface }
-        }
-        .clipShape(shape)
-        .overlay { if router.path.first == item.page { shape.strokeBorder(Theme.Palette.text, lineWidth: 1.5) } }
-        .contentShape(shape)
+        .buttonStyle(.press)
+        .accessibilityValue(p.hasNew ? "New" : "")
+        .accessibilityAddTraits(isHere ? .isSelected : [])
     }
 
-    @ViewBuilder private func inside(_ item: NavPlace) -> some View {
-        switch item.item {
-        case .journal where !cover && !JournalStore.shared.days.isEmpty: week
-        case .companions where !CompanionStore.shared.shown.isEmpty && !cover: faces
-        case .tonight:
-            HStack(spacing: 0) {
-                symbol(item)
-                let n = Tonight.shared.planned.count
-                if n > 0, !cover {
-                    Spacer(minLength: 0)
-                    Text("\(n)").font(Theme.Typography.body.weight(.semibold)).monospacedDigit().rolling("\(n)")
-                }
-            }
-        default:
-            symbol(item).overlay(alignment: .topTrailing) {
-                if item.item == .companions, CompanionStore.shared.hasNew { GlowDot(color: Theme.Palette.newReply).offset(x: 4, y: -2) }
-            }
-        }
-    }
-
-    @ViewBuilder private func symbol(_ item: NavPlace) -> some View {
-        if item.isTeacher { LearnMark(side: 28).learnSpot() } else { Image(systemName: item.symbol).font(.system(size: 19)) }
-    }
-
-    /// The last seven days: full where something was written.
-    private var week: some View {
-        let days = JournalStore.shared.days, today = JournalCounts.day(Date())
-        return HStack(spacing: 3) {
-            ForEach((0..<7).reversed(), id: \.self) { back in
-                let d = Calendar.current.date(byAdding: .day, value: -back, to: today) ?? today
-                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                    .fill(Theme.Palette.text.opacity((days[d] ?? 0) > 0 ? 0.95 : 0.2))
-                    .frame(width: 7, height: 7)
-            }
-        }
-    }
-
-    private var faces: some View {
-        HStack(spacing: -7) {
-            ForEach(CompanionStore.shared.shown.prefix(3)) { c in
-                CompanionFace(companion: c, side: 26).frame(width: 26, height: 26).clipShape(Circle())
-                    .overlay { Circle().strokeBorder(Theme.Palette.background, lineWidth: 1.5) }
-            }
-            if CompanionStore.shared.hasNew { GlowDot(color: Theme.Palette.newReply).padding(.leading, Theme.Space.m + 3) }
-        }
-    }
-
-    /// The newest picture made in Create.
-    private var latest: Attachment? {
-        guard let c = store.conversations.first(where: \.isPictureStudio) else { return nil }
-        for m in c.messages.reversed() {
-            for p in m.parts.reversed() { if case .generatedImage(let a) = p { return a } }
-        }
-        return nil
+    /// The teacher falls out of hers.
+    @ViewBuilder private func icon(_ p: NavPlace) -> some View {
+        let symbol = Image(systemName: p.symbol).font(.system(size: 21))
+        if p.item == .learn { symbol.learnSpot() } else { symbol }
     }
 }
 

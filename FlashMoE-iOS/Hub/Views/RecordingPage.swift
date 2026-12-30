@@ -11,7 +11,9 @@ import HubKit
 
 struct RecordingPage: View {
     let id: UUID
+    @Environment(AppRouter.self) private var router
     @State private var store = RecordingStore.shared
+    @State private var deleting = false
 
     var body: some View {
         RecordingBody(id: id, page: .recording(id))
@@ -20,42 +22,44 @@ struct RecordingPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let r = store.recording(id) {
-                    ToolbarItem(placement: .topBarTrailing) { ShareRecording(recording: r) }
+                    ToolbarItem(placement: .topBarTrailing) { MoreMenu(of: r.title, ground: .bar) { RecordingActions(recording: r) { deleting = true } } }
+                }
+            }
+            .confirmationDialog("Delete “\(store.recording(id)?.title ?? "")”?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    if router.path.last == .recording(id) { router.path.removeLast() }
+                    store.delete(id)
                 }
             }
     }
 }
 
-struct ShareRecording: View {
-    let recording: Recording
-
-    var body: some View {
-        Menu {
-            if TalkMaker.shared.making != recording.id { ShareLink(item: RecordingStore.shared.url(recording)) { Label("Sound", systemImage: "waveform") } }
-            if !recording.lines.isEmpty { ShareLink(item: recording.shared) { Label("Words", systemImage: "text.alignleft") } }
-            if !recording.lines.isEmpty, TalkMaker.shared.making != recording.id { Divider() }
-            RecordingActions(recording: recording)
-        } label: { Image(systemName: "square.and.arrow.up") }
-        .accessibilityLabel("Share")
-    }
-}
-
-/// What else can be done with what was said, in its menus.
+/// What can be done with a recording: on its page, and on its tile.
 struct RecordingActions: View {
     let recording: Recording
+    var delete: (() -> Void)? = nil
     @Environment(\.roomForSources) private var room
     @State private var store = RecordingStore.shared
 
     var body: some View {
-        if !recording.lines.isEmpty, TalkMaker.shared.making != recording.id {
+        let isMade = TalkMaker.shared.making != recording.id, hasWords = !recording.lines.isEmpty, isTalk = recording.talk != nil
+        let isHeard = store.transcribing[recording.id] == nil
+        if isMade { ShareLink(item: store.url(recording)) { Label("Share", systemImage: "square.and.arrow.up") } }
+        if hasWords, isMade {
             Button("Quiz me on this", systemImage: "questionmark.square") { HubServices.shared.router.push(.quiz(QuizStore.shared.about(recording))) }
         }
-        if recording.talk == nil, !recording.lines.isEmpty {
-            Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(recording: recording, room: room) }
+        if hasWords, !isTalk {
+            Button("Make a podcast", systemImage: "person.2.wave.2") { TalkMaker.shared.start(recording: recording, room: room) }
             if (recording.speakers?.count ?? 0) < 2 {
-                Button("Find the speakers", systemImage: "person.wave.2") { store.findSpeakers(recording.id, asked: true) }
-                    .disabled(store.finding.contains(recording.id) || store.transcribing[recording.id] != nil)
+                Button("Tell speakers apart", systemImage: "person.wave.2") { store.findSpeakers(recording.id, asked: true) }
+                    .disabled(store.finding.contains(recording.id) || !isHeard)
             }
+        }
+        if hasWords { ShareLink(item: recording.shared) { Label("Share as text", systemImage: "text.alignleft") } }
+        if !isTalk { Button("Write it down again", systemImage: "arrow.clockwise") { store.transcribe(recording.id) }.disabled(!isHeard) }
+        if let delete {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
         }
     }
 }
@@ -154,7 +158,7 @@ struct RecordingBody: View {
         } else {
             let chapters = r.chapters ?? [], ranges = RecordingReading.lines(lines, in: chapters)
             if store.naming.contains(id) { ProgressRow(text: "Finding chapters") }
-            if store.finding.contains(id) { ProgressRow(text: "Finding the speakers") }
+            if store.finding.contains(id) { ProgressRow(text: "Telling speakers apart") }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(ranges.indices, id: \.self) { k in
                     let isOpen = chapters.isEmpty || desk.open.contains(k)

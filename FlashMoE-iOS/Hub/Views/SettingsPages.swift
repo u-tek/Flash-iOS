@@ -1,7 +1,7 @@
 /*
- * SettingsPages.swift — the pages one step into Settings: Tools, Connections and About
- * you. (Models, Spending, Voice and Developer have files of their own.) What takes more than a
- * row opens as a sheet over the page.
+ * SettingsPages.swift — the pages one step into Settings. (Computers, Accounts, Spending, Voice,
+ * What was sent and Developer have files of their own.) What takes more than a row opens as a
+ * sheet over the page.
  */
 
 import SwiftUI
@@ -10,128 +10,183 @@ import HubKit
 /// A page of Settings by its name.
 struct SettingPageView: View {
     let page: SettingEntry.Page
-    @Environment(\.roomForSources) private var beside
 
     var body: some View {
-        // with the list beside it, the list is the way back
-        content.navigationBarBackButtonHidden(beside && SettingsSide.shows(on: [.settings, .setting(page)]))
-    }
-
-    @ViewBuilder private var content: some View {
         switch page {
-        case .models: ModelsPage()
+        case .look: LookPage()
+        case .models: ModelChoicePage()
+        case .every: ModelsPage()
         case .accounts: AccountsPage()
         case .spending: SpendingView()
+        case .answers: AnswersPage()
         case .voice: VoiceSettingsView()
+        case .computers: ComputersPage()
         case .tools: ToolsPage()
-        case .connections: ConnectionsPage()
-        case .you: AboutYouPage()
+        case .shield: ShieldPage()
+        case .memory: MemoryPage()
+        case .sent: OutboxView()
+        case .chats: ChatsPage()
+        case .notifications: NotificationsPage()
+        case .books: OfflineLibraryView()
+        case .updates: UpdatesPage()
         case .developer: DiagnosticsView()
-        default: SettingsView()
+        case .profiles, .tonight, .create, .journal, .companions: SettingsView()
         }
+    }
+}
+
+// MARK: - Look
+
+private struct LookPage: View {
+    @State private var look = Appearance.shared
+
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.look.name) {
+            RowGroup {
+                Seg(all: [(.system, "Auto"), (.light, "Light"), (.dark, "Dark")], picked: look.scheme) { look.scheme = $0 }
+                    .padding(Theme.Space.s)
+                    .accessibilityElement(children: .contain).accessibilityLabel(SettingsDesk.name("look.scheme"))
+                    .setting("look.scheme")
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    Text(SettingsDesk.name("look.colour")).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    GlowSwatches().padding(.horizontal, -Theme.Space.s)
+                }
+                .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
+                .setting("look.colour")
+                SwitchRow(id: "look.glow")
+            }
+            RowGroup(title: "Text") {
+                SegRow(id: "look.size", all: Appearance.TextSize.allCases.map { ($0, $0.short) }, picked: look.textSize) { look.textSize = $0 }
+                SegRow(id: "look.font", all: Appearance.FontStyle.allCases.map { ($0, $0.name) }, picked: look.font) { look.font = $0 }
+                SegRow(id: "look.messages", all: Appearance.MessageStyle.allCases.map { ($0, $0.name) }, picked: look.messageStyle) { look.messageStyle = $0 }
+                SwitchRow(id: "look.compact")
+            }
+            RowGroup {
+                ActRow(title: SettingsDesk.name("look.reset")) { withAnimation(Theme.Motion.quick) { look.reset() } }.setting("look.reset")
+            }
+        }
+        .onChange(of: look.glowColour) { AppIcon.match(look.glowColour) }
+    }
+}
+
+// MARK: - Models
+
+private struct ModelChoicePage: View {
+    @Environment(ProviderStore.self) private var providers
+    @Environment(AppRouter.self) private var router
+    @State private var thinking = Thinking.now
+    @State private var pickingModel = false
+
+    private var accounts: [ProviderConfig] { providers.cloudProviders.filter { !PCLink.shared.isPC($0.id) } }
+
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.models.name) {
+            RowGroup {
+                SwitchRow(id: "model.auto")
+                if AutoPick.shared.isOn, !accounts.isEmpty { SwitchRow(id: "model.autoCloud").transition(.opacity) }
+                forNewChats
+                SegRow(id: "model.thinking", all: Thinking.allCases.map { ($0, $0.name) }, picked: thinking) { thinking = $0; Thinking.now = $0 }
+            }
+            RowGroup {
+                go(to: .every, "On this iPhone", "\(providers.localModels.count)")
+                if let pc = PCLink.shared.pc { go(to: .computers, "On \(pc.name)", pc.model.isEmpty ? nil : ModelTitle.short(pc.model)) }
+                if !accounts.isEmpty { go(to: .accounts, "In the cloud", "\(accounts.map(\.models.count).reduce(0, +))") }
+                GoRow(title: SettingsDesk.name("model.find")) { SettingsDesk.shared.show("model.find") }
+                GoRow(title: SettingsDesk.name("model.exam")) { router.push(.exam) }.setting("model.exam")
+            }
+            RowGroup {
+                go(to: .accounts, SettingEntry.Page.accounts.name, accounts.isEmpty ? nil : "\(accounts.count)")
+                go(to: .spending, SettingEntry.Page.spending.name, SpendLedger.shared.entries.isEmpty ? nil : SpendLedger.money(SpendLedger.shared.monthTotal()))
+            }
+            RowGroup {
+                SwitchRow(id: "model.cellular")
+                if MemoryRoom.canGrow { SwitchRow(id: "model.memory") }
+            }
+        }
+        .onAppear { thinking = Thinking.now }
+        .task { if providers.localModels.isEmpty { await providers.refreshLocalModels() } }
+        .sheet(isPresented: $pickingModel) {
+            ModelsSheet(selection: Binding(get: { providers.defaultModel }, set: { providers.defaultModel = $0 }))
+        }
+    }
+
+    private var forNewChats: some View {
+        let picked = providers.defaultModel ?? providers.resolvedDefault()
+        return UnfoldRow(id: "model.default", value: ModelTitle.short(providers.label(picked))) {
+            ForEach(WhereItGoes.models(picked, providers), id: \.self) { m in
+                PickRow(title: ModelTitle.short(providers.label(m)), place: ModelPlace(m, providers), isOn: m == picked) { providers.defaultModel = m }
+            }
+            ActRow(title: "All models") { pickingModel = true }
+        }
+    }
+
+    private func go(to p: SettingEntry.Page, _ title: String, _ value: String?) -> some View {
+        GoRow(title: title, value: value) { router.push(.setting(p)) }
+    }
+}
+
+// MARK: - How it answers
+
+private struct AnswersPage: View {
+    @Environment(AppRouter.self) private var router
+    @AppStorage(HubSettings.systemPromptKey) private var prompt = ""
+    @State private var writingPrompt = false
+
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.answers.name) {
+            RowGroup {
+                GoRow(title: SettingsDesk.name("answers.instructions"), value: prompt.isEmpty ? "None" : PromptShelf.shared.prompts.first(where: { $0.text == prompt })?.name) { writingPrompt = true }
+                    .setting("answers.instructions")
+                GoRow(title: SettingsDesk.name("style"), value: MyStyle.shared.trained == nil ? "Off" : "Learned") { router.push(.style) }.setting("style")
+            }
+            RowGroup {
+                SwitchRow(id: "answers.ahead")
+                SwitchRow(id: "answers.touch")
+                SwitchRow(id: "answers.doubt")
+                SwitchRow(id: "answers.words")
+                DarkSwitch()
+                    .font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.s)
+                    .frame(minHeight: RowSpace.height)
+                    .setting(AfterDark.setting)
+            }
+        }
+        .sheet(isPresented: $writingPrompt) { SystemPromptSheet(chat: nil) }
     }
 }
 
 // MARK: - Tools
 
-struct ToolsPage: View {
+private struct ToolsPage: View {
     @Environment(ToolRegistry.self) private var tools
     @Environment(ProviderStore.self) private var providers
     @AppStorage("hub.searchBackend") private var searchBackend = SearchBackend.duckduckgo.rawValue
     @AppStorage(ImageGen.sourceKey) private var imageSource = ""
-    private let desk = SettingsDesk.shared
 
     var body: some View {
-        let search = SearchBackend(rawValue: searchBackend) ?? .duckduckgo
-        let on = desk.isOn("tools.on")
-        SettingsPage(title: "Tools") {
+        SettingsPage(title: SettingEntry.Page.tools.name) {
             RowGroup { SwitchRow(id: "tools.on") }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: Theme.Space.s + 2)], spacing: Theme.Space.s + 2) {
-                ForEach(ToolKind.all + [ToolKind.other(tools)].compactMap { $0 }) { KindTile(kind: $0) }
+            RowGroup(title: "Ask me before") {
+                SwitchRow(id: "tools.ask.browser", title: "Clicks and typing on websites")
+                SwitchRow(id: "tools.ask.computer", title: "Commands on computers")
+                SwitchRow(id: "tools.ask.shortcuts", title: "Shortcuts")
             }
-            .opacity(on ? 1 : 0.45)
-            .animation(Theme.Motion.quick, value: on)
-            .id("tools.each")
-            RowGroup(title: "Web search") {
-                SegRow(id: "tools.search", all: [(.duckduckgo, "DuckDuckGo"), (.brave, "Brave"), (.tavily, "Tavily")], picked: search) { b in
-                    withAnimation(Theme.Motion.grow) { searchBackend = b.rawValue }
-                }
-                if search != .duckduckgo { SecretField(prompt: "\(search.title) key", account: search.keyAccount).id(search) }
-            }
-            RowGroup(title: "Pictures") {
-                HStack {
-                    Text("Make pictures with").foregroundStyle(Theme.Palette.text)
-                    Spacer(minLength: Theme.Space.m)
-                    pictures.labelsHidden()
-                }
-                .font(Theme.Typography.body)
-                .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
-                .frame(minHeight: RowSpace.height)
-            }
+            RowGroup { ForEach(ToolKind.all) { kind($0) } }.id("tools.each")
+            sources
             PythonRows()
-            RowGroup(title: "Ask first") {
-                SwitchRow(id: "tools.ask.browser")
-                SwitchRow(id: "tools.ask.computer")
-                SwitchRow(id: "tools.ask.shortcuts")
-                SwitchRow(id: "tools.shortcuts.any")
-            }
+            ConnectedRows()
         }
     }
 
-    private var pictures: some View {
-        Picker("Make pictures with", selection: Binding(get: { ImageGen.source(providers, picked: imageSource) }, set: { imageSource = $0 })) {
-            Text("Image Playground").tag("apple")
-            ForEach(ComfyPacks.all.filter(ComfyPacks.isInstalled)) { p in Text(p.name).tag("comfy:" + p.id) }
-            ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in Text("\(p.name), \(p.imageModel ?? "")").tag(p.id.uuidString) }
-            ForEach(ImageServers.all) { s in Text(s.name).tag(s.source) }
-        }
-        .pickerStyle(.menu).tint(Theme.Palette.textSecondary)
-    }
-}
-
-/// One kind of tool: tap to turn all of it on or off, hold for the single ones.
-private struct KindTile: View {
-    let kind: ToolKind
-    @Environment(ToolRegistry.self) private var tools
-    private let desk = SettingsDesk.shared
-
-    var body: some View {
-        let mine = kind.tools.compactMap { tools.entry($0) }
-        let on = mine.filter { tools.isEnabled($0.id) }.count
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous)
-        Menu {
-            ForEach(mine) { t in
-                Toggle(Self.short(t.title), isOn: Binding(get: { tools.isEnabled(t.id) }, set: { desk.set("tool.\(t.id)", $0) }))
+    /// Its tools one by one, with a switch for all of them on top.
+    @ViewBuilder private func kind(_ k: ToolKind) -> some View {
+        let mine = k.tools.compactMap { tools.entry($0) }, on = mine.filter { tools.isEnabled($0.id) }.count
+        if !mine.isEmpty {
+            UnfoldRow(id: k.id, title: k.name, value: "\(on) of \(mine.count)") {
+                ToggleRow(title: "All", isOn: Binding(get: { on == mine.count }, set: { all in for t in mine { SettingsDesk.shared.set("tool.\(t.id)", all) } }))
+                ForEach(mine) { SwitchRow(id: "tool.\($0.id)", title: Self.short($0.title)) }
             }
-            .menuActionDismissBehavior(.disabled)
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    Image(systemName: kind.symbol).font(.system(size: 20, weight: .medium)).frame(height: 24)
-                    Spacer(minLength: 0)
-                    if on > 0, on < mine.count {
-                        Text("\(on)/\(mine.count)").font(Theme.Typography.label).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary)
-                    } else {
-                        Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy)).scaleEffect(on > 0 ? 1 : 0.3).opacity(on > 0 ? 1 : 0)
-                    }
-                }
-                Spacer(minLength: Theme.Space.m)
-                Text(kind.name).font(Theme.Typography.line.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(on > 0 ? Theme.Palette.text : Theme.Palette.textTertiary)
-            .padding(Theme.Space.l)
-            .frame(height: 88)
-            .background(on > 0 ? Theme.Palette.card : .clear, in: shape)
-            .overlay { shape.strokeBorder(on > 0 ? Theme.Palette.hairline : Theme.Palette.hairlineStrong, lineWidth: 1) }
-            .contentShape(shape)
-        } primaryAction: {
-            Feel.tick()
-            withAnimation(Theme.Motion.pop) { for t in mine { desk.set("tool.\(t.id)", on == 0) } }
         }
-        .menuStyle(.button).buttonStyle(.press)
-        .modifier(HoldsTools(ids: kind.tools))
-        .accessibilityLabel(kind.name)
-        .accessibilityValue(on == 0 ? "Off" : on == mine.count ? "On" : "\(on) of \(mine.count) on")
     }
 
     /// "Browser: open a page" under Browser is "Open a page".
@@ -140,77 +195,76 @@ private struct KindTile: View {
         let rest = title[r.upperBound...]
         return rest.prefix(1).uppercased() + String(rest.dropFirst())
     }
-}
 
-/// A single tool that was looked for is behind its kind's tile.
-private struct HoldsTools: ViewModifier {
-    let ids: [String]
-    private let desk = SettingsDesk.shared
-    func body(content: Content) -> some View {
-        if let t = desk.target, t.hasPrefix("tool."), ids.contains(String(t.dropFirst(5))) { content.setting(t) } else { content }
+    private var sources: some View {
+        let search = SearchBackend(rawValue: searchBackend) ?? .duckduckgo
+        return RowGroup {
+            SegRow(id: "tools.search", all: [(.duckduckgo, "DuckDuckGo"), (.brave, "Brave"), (.tavily, "Tavily")], picked: search) { b in
+                withAnimation(Theme.Motion.grow) { searchBackend = b.rawValue }
+            }
+            if search != .duckduckgo { SecretField(prompt: "\(search.title) key", account: search.keyAccount).id(search) }
+            PickerRow(title: "Make pictures with", selection: Binding(get: { ImageGen.source(providers, picked: imageSource) }, set: { imageSource = $0 })) {
+                Text("Image Playground").tag("apple")
+                ForEach(ComfyPacks.all.filter(ComfyPacks.isInstalled)) { p in Text(p.name).tag("comfy:" + p.id) }
+                ForEach(providers.cloudProviders.filter { $0.imageModel != nil }) { p in Text("\(p.name), \(p.imageModel ?? "")").tag(p.id.uuidString) }
+                ForEach(ImageServers.all) { s in Text(s.name).tag(s.source) }
+            }
+        }
     }
 }
 
-// MARK: - Connections
-
-struct ConnectionsPage: View {
+/// What the tools can reach: your servers and shortcuts.
+private struct ConnectedRows: View {
     @Environment(MCPStore.self) private var mcp
-    @State private var hosts = SSHHosts.all
     @State private var shortcuts = UserShortcuts.all
     @State private var servers = ImageServers.all
     @State private var sheet: Sheet?
     @State private var adding: AddKind?
-    @State private var copied: String?
 
     private enum Sheet: Identifiable, Hashable {
-        case agents, server(UUID), pictures(ImageServer)
+        case server(UUID), pictures(ImageServer)
         var id: Self { self }
     }
 
     var body: some View {
-        SettingsPage(title: "Connections") {
-            RowGroup(title: "Computers") {
-                ForEach(hosts) { ComputerRow(host: $0, changed: reload) }
-                ActRow(title: "Add a computer", symbol: "plus") { adding = .computer }.setting("connect.computers")
-                UnfoldRow(id: "connect.key") {
-                    copy("Copy for Windows", SSHSetup.windows(key: SSH.devicePublicKey))
-                    copy("Copy for Mac or Linux", SSHSetup.unix(key: SSH.devicePublicKey))
-                    copy("Copy the key alone", SSH.devicePublicKey)
-                }
-                GoRow(title: SettingsDesk.name("connect.agents")) { sheet = .agents }.setting("connect.agents")
-            }
-            RowGroup(title: SettingsDesk.name("connect.pictures")) {
-                ForEach(servers) { s in
-                    GoRow(title: s.name) { sheet = .pictures(s) }.setting("pictures.\(s.id.uuidString)")
-                }
-                ActRow(title: "Add a picture server", symbol: "plus") { adding = .pictures }.setting("connect.pictures")
-            }
-            RowGroup(title: SettingsDesk.name("connect.mcp")) {
+        RowGroup(title: "Connected") {
+            GoRow(title: SettingsDesk.name("connect.github"), value: Keychain.get(GitHub.tokenAccount) == nil ? nil : "Saved") { SettingsDesk.shared.show("connect.github") }
+            UnfoldRow(id: "connect.mcp", value: Self.count(mcp.servers.count)) {
                 ForEach(mcp.servers) { s in
                     GoRow(title: s.name, value: mcp.status[s.id] ?? "Not connected") { sheet = .server(s.id) }.setting("server.\(s.id.uuidString)")
                 }
-                ActRow(title: "Add an MCP server", symbol: "plus") { adding = .server }.setting("connect.mcp")
+                ActRow(title: "Add an MCP server", symbol: "plus") { adding = .server }
             }
-            RowGroup(title: SettingsDesk.name("connect.shortcuts")) {
-                ForEach(shortcuts) { s in
-                    UnfoldRow(id: "shortcut.\(s.id.uuidString)", title: s.name) {
-                        TypedRow(title: "Name", value: s.name, capitals: .never) { n in if !n.isEmpty { change(s.id) { $0.name = n } } }
-                        TypedRow(title: "What it does", value: s.about, capitals: .sentences) { a in change(s.id) { $0.about = a } }
-                        ShortcutTry(name: s.name)
-                        ActRow(title: "Remove", danger: true) { UserShortcuts.all.removeAll { $0.id == s.id }; reload() }
-                    }
+            UnfoldRow(id: "connect.pictures", value: Self.count(servers.count)) {
+                ForEach(servers) { s in
+                    GoRow(title: s.name) { sheet = .pictures(s) }.setting("pictures.\(s.id.uuidString)")
                 }
-                ActRow(title: "Add a shortcut", symbol: "plus") { adding = .shortcut }.setting("connect.shortcuts")
+                ActRow(title: "Add a picture server", symbol: "plus") { adding = .pictures }
+            }
+            UnfoldRow(id: "connect.shortcuts", value: Self.count(shortcuts.count)) {
+                ForEach(shortcuts) { shortcut($0) }
+                ActRow(title: "Add a shortcut", symbol: "plus") { adding = .shortcut }
+                SwitchRow(id: "tools.shortcuts.any")
             }
         }
         .onAppear(perform: reload)
         .adds($adding, changed: reload)
         .sheet(item: $sheet, onDismiss: reload) { s in
             switch s {
-            case .agents: SettingsSheet { PCAgentsView() }
             case .server(let id): SettingsSheet { MCPServerDetail(serverId: id) }
             case .pictures(let s): SettingsSheet { ImageServerEditor(server: s) }
             }
+        }
+    }
+
+    private static func count(_ n: Int) -> String? { n == 0 ? nil : "\(n)" }
+
+    private func shortcut(_ s: UserShortcut) -> some View {
+        UnfoldRow(id: "shortcut.\(s.id.uuidString)", title: s.name) {
+            TypedRow(title: "Name", value: s.name, capitals: .never) { n in if !n.isEmpty { change(s.id) { $0.name = n } } }
+            TypedRow(title: "What it does", value: s.about, capitals: .sentences) { a in change(s.id) { $0.about = a } }
+            ShortcutTry(name: s.name)
+            ActRow(title: "Remove", danger: true) { UserShortcuts.all.removeAll { $0.id == s.id }; reload() }
         }
     }
 
@@ -221,60 +275,31 @@ struct ConnectionsPage: View {
     }
 
     private func reload() {
-        withAnimation(Theme.Motion.pane) { hosts = SSHHosts.all; shortcuts = UserShortcuts.all; servers = ImageServers.all }
-    }
-
-    private func copy(_ title: String, _ text: String) -> some View {
-        ActRow(title: copied == title ? "Copied" : title, symbol: copied == title ? "checkmark" : "doc.on.doc") {
-            UIPasteboard.general.string = text
-            withAnimation(Theme.Motion.quick) { copied = title }
-            Feel.done()
-        }
+        withAnimation(Theme.Motion.pane) { shortcuts = UserShortcuts.all; servers = ImageServers.all }
     }
 }
 
-// MARK: - About you
+// MARK: - Hide personal details
 
-struct AboutYouPage: View {
-    @Environment(AppRouter.self) private var router
-    @State private var memory = MemoryStore.shared
-    @State private var showsAll = false
+private struct ShieldPage: View {
     @State private var kinds = PrivacyShieldSettings.kinds
-    @State private var forgotten: (fact: Remembered, before: Memories)?
-    @State private var showsPhotos = false
     @State private var reveals = false
-    @State private var photos = PhotoIndexer.shared
     private let shield = PrivacyShieldStatus.shared
 
     var body: some View {
-        SettingsPage(title: "About you") {
+        SettingsPage(title: SettingEntry.Page.shield.name) {
+            RowGroup { SwitchRow(id: "privacy") }
             RowGroup {
-                SwitchRow(id: "memory")
-                ForEach(showsAll ? facts : Array(facts.prefix(6))) { f in
-                    KnownRow(memory: f, open: { router.push(.chat($0)) }, forget: { forget(f) })
-                }
-                if !showsAll, facts.count > 6 { ActRow(title: "Show all \(facts.count)") { withAnimation(Theme.Motion.pane) { showsAll = true } } }
-                if let f = forgotten { ActRow(title: "Bring back “\(f.fact.text)”", symbol: "arrow.uturn.backward") { bringBack() } }
-            }
-            SkillRows()
-            RowGroup {
-                GoRow(title: SettingsDesk.name("style"), value: MyStyle.shared.trained == nil ? nil : "Learned") { router.push(.style) }.setting("style")
-                GoRow(title: SettingsDesk.name("loose"), value: LooseEndDesk.shared.ends.open.isEmpty ? nil : "\(LooseEndDesk.shared.ends.open.count)") { router.push(.looseEnds) }.setting("loose")
-                GoRow(title: SettingsDesk.name("photos.search"), value: photos.total > 0 ? "\(photos.done.formatted()) of \(photos.total.formatted())" : nil) { showsPhotos = true }.setting("photos.search")
-                SwitchRow(id: "photos.screens")
-            }
-            RowGroup {
-                SwitchRow(id: "privacy")
-                UnfoldRow(id: "privacy.kinds", value: "\(kinds.count)") {
-                    Pills(all: ShieldKind.allCases.map(\.label), isOn: { l in kinds.contains { $0.label == l } }) { l in
-                        guard let k = ShieldKind.allCases.first(where: { $0.label == l }) else { return }
-                        if kinds.contains(k) { kinds.remove(k) } else { kinds.insert(k) }
+                ForEach(ShieldKind.allCases, id: \.self) { k in
+                    ToggleRow(title: k.label, isOn: Binding(get: { kinds.contains(k) }, set: { on in
+                        if on { kinds.insert(k) } else { kinds.remove(k) }
                         PrivacyShieldSettings.kinds = kinds
-                    }
-                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+                    }))
                 }
-                GoRow(title: SettingsDesk.name("privacy.outbox")) { router.push(.outbox) }.setting("privacy.outbox")
-                if !shield.lastHidden.isEmpty {
+            }
+            .id("privacy.kinds")
+            if !shield.lastHidden.isEmpty {
+                RowGroup {
                     UnfoldRow(id: "privacy.last", title: "Hidden in the last message", value: "\(shield.lastHidden.count)") {
                         ForEach(shield.lastHidden, id: \.placeholder) { e in
                             RowLine(title: e.placeholder, value: reveals ? e.value : String(repeating: "•", count: min(12, e.value.count)))
@@ -282,6 +307,39 @@ struct AboutYouPage: View {
                         ActRow(title: reveals ? "Hide them" : "Show them", symbol: reveals ? "eye.slash" : "eye") { withAnimation(Theme.Motion.quick) { reveals.toggle() } }
                     }
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Memory
+
+private struct MemoryPage: View {
+    @Environment(AppRouter.self) private var router
+    @State private var memory = MemoryStore.shared
+    @State private var forgotten: (fact: Remembered, before: Memories)?
+    @State private var showsPhotos = false
+    @State private var photos = PhotoIndexer.shared
+
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.memory.name) {
+            RowGroup {
+                SwitchRow(id: "memory", title: "Remember things about me")
+                if !facts.isEmpty || forgotten != nil {
+                    UnfoldRow(id: "memory.facts", title: "What it remembers", value: "\(facts.count)") {
+                        ForEach(facts) { f in KnownRow(memory: f, open: { router.push(.chat($0)) }, forget: { forget(f) }) }
+                        if let f = forgotten { ActRow(title: "Bring back “\(f.fact.text)”", symbol: "arrow.uturn.backward") { bringBack() } }
+                    }
+                }
+            }
+            SkillRows()
+            RowGroup(title: SettingsDesk.name("loose")) {
+                GoRow(title: "My list", value: LooseEndDesk.shared.ends.open.isEmpty ? nil : "\(LooseEndDesk.shared.ends.open.count)") { router.push(.looseEnds) }.setting("loose")
+                SwitchRow(id: "loose.find")
+            }
+            RowGroup(title: "Photos") {
+                GoRow(title: SettingsDesk.name("photos.search"), value: photos.total > 0 ? "\(photos.done.formatted()) of \(photos.total.formatted())" : nil) { showsPhotos = true }.setting("photos.search")
+                SwitchRow(id: "photos.screens")
             }
         }
         .task { await photos.refreshCounts() }
@@ -299,4 +357,63 @@ struct AboutYouPage: View {
         guard let f = forgotten else { return }
         withAnimation(Theme.Motion.pane) { memory.change { $0.putBack(f.fact.id, from: f.before) }; forgotten = nil }
     }
+}
+
+// MARK: - the app
+
+private struct ChatsPage: View {
+    @Environment(ConversationStore.self) private var store
+    @State private var adding: AddKind?
+    @State private var deletingAll = false
+
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.chats.name) {
+            RowGroup {
+                SwitchRow(id: "answers.names")
+                GoRow(title: SettingsDesk.name("app.import")) { adding = .chats }.setting("app.import")
+            }
+            RowGroup {
+                ActRow(title: SettingsDesk.name("app.delete"), danger: true) { deletingAll = true }.setting("app.delete")
+                    .disabled(store.conversations.isEmpty)
+            }
+        }
+        .adds($adding)
+        .confirmationDialog("Delete all chats?", isPresented: $deletingAll, titleVisibility: .visible) {
+            Button("Delete all", role: .destructive) { store.deleteAll() }
+        }
+    }
+}
+
+private struct NotificationsPage: View {
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.notifications.name) {
+            RowGroup {
+                SwitchRow(id: "app.lock")
+                SwitchRow(id: QuizStore.remindKey)
+                DailyToDo()
+            }
+            NotificationsOff().padding(.horizontal, RowSpace.side)
+        }
+    }
+}
+
+/// This build, and the way to a newer one.
+private struct UpdatesPage: View {
+    var body: some View {
+        SettingsPage(title: SettingEntry.Page.updates.name) {
+            RowGroup {
+                RowLine(title: "Version", value: "\(build), \(DiagnosticsCenter.shared.gitSHA)").setting("app.updates")
+                if let made { RowLine(title: "Made", value: made.formatted(date: .abbreviated, time: .shortened)) }
+                if let testFlight = URL(string: "itms-beta://") {
+                    Link(destination: testFlight) { RowLine(title: "Open TestFlight") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) } }.buttonStyle(RowStyle())
+                }
+            }
+        }
+    }
+
+    private var made: Date? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "FMBuildTime") as? String, let t = TimeInterval(s), t > 0 else { return nil }
+        return Date(timeIntervalSince1970: t)
+    }
+    private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?" }
 }

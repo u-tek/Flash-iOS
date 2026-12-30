@@ -56,8 +56,7 @@ struct LogsView: View {
         }
         .searchable(text: $filter, prompt: "Filter")
         .screenBackground()
-        .navigationTitle("Logs")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName("Logs")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if source == .previous, runs.count > 1 {

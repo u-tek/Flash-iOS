@@ -7,18 +7,22 @@
 import SwiftUI
 import HubKit
 
-/// A page of groups. Its name is large at the top, and in the bar once that has scrolled away.
+/// A page of groups. Its name is large at the top, and in the bar once that has scrolled away; on the
+/// open phone it's in the bar from the start, level with the list beside it.
 struct SettingsPage<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
     @State private var scrolled = false
+    @Environment(\.roomForSources) private var isOpen
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xxl) {
-                Text(title).font(Theme.Typography.pageTitle).foregroundStyle(Theme.Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.leading, Theme.Space.s).padding(.bottom, -Theme.Space.s)
+                if !isOpen {
+                    Text(title).font(Theme.Typography.pageTitle).foregroundStyle(Theme.Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.leading, Theme.Space.s).padding(.bottom, -Theme.Space.s)
+                }
                 content
             }
             .padding(.horizontal, Theme.Space.xl)
@@ -31,9 +35,9 @@ struct SettingsPage<Content: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .modifier(LeadsToSetting())
         .softTop()
+        .beginsBelowTop()
         .screenBackground()
-        .navigationTitle(scrolled ? title : "")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName(isOpen || scrolled ? title : "")
     }
 }
 
@@ -252,18 +256,18 @@ struct Seg<Value: Hashable>: View {
                     Text(o.name).font(Theme.Typography.line.weight(i == at ? .semibold : .medium))
                         .foregroundStyle(i == at ? Theme.Palette.text : Theme.Palette.textSecondary)
                         .lineLimit(1).minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity).frame(height: Theme.Size.seg - pad * 2)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: Theme.Size.iconButton)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(i == at ? .isSelected : [])
             }
         }
-        .padding(pad)
+        .padding(.horizontal, pad)
         .background(alignment: .leading) {
             Pill().fill(Theme.Palette.slider)
                 .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
-                .frame(width: one, height: Theme.Size.seg - pad * 2)
+                .frame(width: one).padding(.vertical, pad)
                 .scaleEffect(held ? 0.94 : 1)
                 .offset(x: pad + one * CGFloat(at))
         }
@@ -316,18 +320,37 @@ struct SegRow<Value: Hashable>: View {
     private var name: some View { Text(SettingsDesk.name(id)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text) }
 }
 
-/// One of a list that can be picked, with a dot for what it is.
+/// A choice from a menu.
+struct PickerRow<Value: Hashable, Choices: View>: View {
+    let title: String
+    @Binding var selection: Value
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        HStack {
+            Text(title).foregroundStyle(Theme.Palette.text)
+            Spacer(minLength: Theme.Space.m)
+            Picker(title, selection: $selection) { choices }
+                .labelsHidden().pickerStyle(.menu).tint(Theme.Palette.textSecondary)
+        }
+        .font(Theme.Typography.body)
+        .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
+        .frame(minHeight: RowSpace.height)
+    }
+}
+
+/// One of a list that can be picked, with where it is.
 struct PickRow: View {
     let title: String
     var detail: String? = nil
-    var dot: Color? = nil
+    var place: ModelPlace? = nil
     let isOn: Bool
     let action: () -> Void
 
     var body: some View {
         Button { Feel.tick(); withAnimation(Theme.Motion.quick) { action() } } label: {
             HStack(spacing: Theme.Space.m) {
-                if let dot { GlowDot(color: dot, size: 7) }
+                if let place { place.mark }
                 Text(title).foregroundStyle(Theme.Palette.text).fontWeight(isOn ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Theme.Space.m)
                 if let detail { Text(detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit().lineLimit(1) }

@@ -104,8 +104,7 @@ struct SurvivalKitView: View {
             }
         }
         .settingsPage()
-        .navigationTitle("Survival kit")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageName("Survival kit")
         .task(id: tier) { await load() }
     }
 

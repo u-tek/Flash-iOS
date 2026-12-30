@@ -21,7 +21,15 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
     case videos, changes
 
     public var name: String {
-        self == .offline ? "Offline library" : self == .chatPictures ? "Chat pictures" : self == .loose ? "Loose ends" : self == .screen ? "PC screen" : rawValue.capitalized
+        switch self {
+        case .tonight: "Routines"
+        case .offline: "Offline books"
+        case .exam: "Test a new model"
+        case .loose: "To do"
+        case .chatPictures: "Chat pictures"
+        case .screen: "PC screen"
+        default: rawValue.capitalized
+        }
     }
 
     /// What people call it, without "my" and "the".
@@ -34,18 +42,18 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         case .create: ["create", "create page", "pictures", "picture maker", "image maker", "studio"]
         case .learn: ["learn", "learn page", "teacher", "language teacher", "languages", "language page"]
         case .songs: ["songs", "songs page", "song maker", "music page", "music maker"]
-        case .tonight: ["tonight", "tonight page", "night shift", "routines page"]
+        case .tonight: ["routines", "routines page", "tonight", "tonight page", "night shift", "night jobs"]
         case .browser: ["browser", "web browser"]
         case .files: ["files", "library", "file library"]
         case .recordings: ["recordings", "voice memos"]
         case .quizzes: ["quizzes", "quiz", "quiz page", "quiz questions"]
-        case .offline: ["offline library", "offline books", "offline wikipedia"]
-        case .exam: ["exam", "model exam", "exam for models", "exam questions"]
+        case .offline: ["offline books", "offline library", "kiwix library", "offline wikipedia"]
+        case .exam: ["test a new model", "exam", "model exam", "exam for models", "exam questions"]
         case .settings: ["settings", "preferences", "options"]
         case .screen: ["pc screen", "pc", "pcs", "pcs s", "pc s", "screen of my pc", "remote desktop"]   // "screen" at the end is left out, like "page"
         case .videos: ["videos", "videos page", "video maker", "video studio"]
         case .changes: ["changes", "changes to app", "changes to the app", "app changes", "wishes", "next build"]
-        case .loose: ["loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
+        case .loose: ["to do", "todo", "to dos", "todos", "to do list", "todo list", "loose ends", "loose end", "promises", "list of loose ends", "loose ends list", "things i said id do"]
         case .chatPictures: ["chat pictures", "chat picture", "picture of this chat", "picture of the chat", "chat's picture"]
         }
     }
@@ -54,8 +62,10 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
 /// What can be done with the chat that's open.
 public enum ChatDeed: Codable, Equatable, Hashable, Sendable {
     case rename(String), pin, unpin, archive, delete
-    /// nothing leaves it any more, or it may again
+    /// private: nothing leaves it any more, or it may again
     case seal, unseal
+    /// where its tone sliders stand
+    case tone(MoodLevels)
 }
 
 /// One thing the app does by itself.
@@ -292,12 +302,16 @@ public struct AppSpeech: Sendable {
         case "unpin this chat", "unpin the chat", "unpin chat": return .chat(.unpin)
         case "archive this chat", "archive the chat", "archive chat", "put this chat away": return .chat(.archive)
         case "delete this chat", "delete the chat", "delete chat": return .chat(.delete)
-        case "seal this chat", "seal the chat", "seal chat": return .chat(.seal)
-        case "unseal this chat", "unseal the chat", "unseal chat": return .chat(.unseal)
+        case "make this chat private", "make the chat private", "make this private", "turn on private", "turn private on", "switch on private", "switch private on",
+             "seal this chat", "seal the chat", "seal chat": return .chat(.seal)
+        case "turn off private", "turn private off", "switch off private", "switch private off", "unseal this chat", "unseal the chat", "unseal chat": return .chat(.unseal)
+        case "what was sent": return .show("privacy.outbox")
+        case "offline books", "offline library": return .open(.offline)
+        case "test a new model": return .open(.exam)
         default: break
         }
         if AfterDark.isWanted(w), settings.contains(where: { $0.id == AfterDark.setting }) { return wear(w) ?? .flip(AfterDark.setting, true) }
-        return wear(w) ?? look(c, core) ?? flip(w) ?? pick(w) ?? useModel(w) ?? go(w)
+        return wear(w) ?? look(c, core) ?? tone(w) ?? flip(w) ?? pick(w) ?? useModel(w) ?? go(w)
     }
 
     /// "use my Night profile", "switch to Night", "back to the standard look"
@@ -333,6 +347,14 @@ public struct AppSpeech: Sendable {
         return nil
     }
 
+    /// "Set the tone to playful", "make the tone kind and lively", "set the tone back to normal". Not "my mood": that's the journal's.
+    private func tone(_ w: [String]) -> AppStep? {
+        guard ["set", "make", "change", "switch", "turn"].contains(w[0]), !w.contains("my"), let at = w.firstIndex(where: { ["tone", "mood"].contains($0) }), w[1..<at].allSatisfy(Self.small.contains) else { return nil }
+        let said = w[(at + 1)...].filter { !Self.small.contains($0) && !["to", "back", "chat", "and", "more"].contains($0) }
+        if said == ["normal"] || said == ["usual"] { return .chat(.tone(MoodLevels())) }
+        return MoodLevels(said: said).map { .chat(.tone($0)) }
+    }
+
     private func flip(_ w: [String]) -> AppStep? {
         var on: Bool?, what: [String] = []
         if let f = w.first, w.count > 1 {
@@ -351,8 +373,8 @@ public struct AppSpeech: Sendable {
         }
         // "use my PC", "lock the journal": the name is the command
         let name = w.joined(separator: " ")
-        if let e = settings.first(where: { $0.control.flips && !$0.id.hasPrefix("tool.") && SettingsIndex.split($0.name).joined(separator: " ") == name && w.count > 1 }),
-           ["use", "lock", "allow", "let", "ask", "show", "mark", "download", "name", "work"].contains(w[0]) { return .flip(e.id, true) }
+        if let e = settings.first(where: { e in e.control.flips && !e.id.hasPrefix("tool.") && Self.names(e).contains { SettingsIndex.split($0).joined(separator: " ") == name } && w.count > 1 }),
+           ["use", "lock", "allow", "let", "ask", "show", "mark", "download", "name", "work", "start", "hide", "control"].contains(w[0]) { return .flip(e.id, true) }
         return nil
     }
 
@@ -401,6 +423,11 @@ public struct AppSpeech: Sendable {
         return nil
     }
 
+    /// What a setting was called before: the old words still do.
+    private static let was = ["privacy": "Privacy shield", "privacy.kinds": "What the shield hides", "privacy.outbox": "Outbox", "loose": "Loose ends", "loose.find": "Find loose ends", "loose.tell": "One loose end a day",
+                              "app.itself": "Do what I say", "answers.ahead": "Work ahead", "answers.touch": "Answers you can touch", "model.exam": "Your exam", "files.library": "Offline library"]
+    private static func names(_ e: SettingEntry) -> [String] { [e.name] + (was[e.id].map { [$0] } ?? []) }
+
     /// The one setting these words name: every word is in its name (or its page's), at least half
     /// of the name is said, and no other fits as well. A tool only when it's called one: "turn off
     /// the timer" isn't about the timer tool.
@@ -410,21 +437,33 @@ public struct AppSpeech: Sendable {
         let q = said.filter { !Self.small.contains($0) && !joins.contains($0) && !["tool", "tools", "setting", "option"].contains($0) }
         guard !q.isEmpty else { return nil }
         var found: [(e: SettingEntry, share: Double)] = []
-        for e in settings where which(e) {
-            if e.id.hasPrefix("tool.") != tool { continue }
-            let name = SettingsIndex.split(e.name).filter { !Self.small.contains($0) && !joins.contains($0) }
+        func fits(_ a: String, _ b: String) -> Bool { a == b || a.count > 3 && b.hasPrefix(a) || b.count > 3 && a.hasPrefix(b) && a.count - b.count < 3 }
+        for e in settings where which(e) && e.id.hasPrefix("tool.") == tool {
             let page = SettingsIndex.split(e.page.name)
-            func fits(_ a: String, _ b: String) -> Bool { a == b || a.count > 3 && b.hasPrefix(a) || b.count > 3 && a.hasPrefix(b) && a.count - b.count < 3 }
-            guard q.allSatisfy({ x in name.contains { fits(x, $0) } || page.contains { fits(x, $0) } }) else { continue }
-            let hit = name.filter { n in q.contains { fits($0, n) } }.count
-            guard hit > 0, hit * 2 >= name.count else { continue }
-            let share = Double(hit) / Double(name.count)
-            if whole, share < 1 { continue }
-            found.append((e, share))
+            let shares = Self.names(e).compactMap { n -> Double? in
+                let name = SettingsIndex.split(n).filter { !Self.small.contains($0) && !joins.contains($0) }
+                guard q.allSatisfy({ x in name.contains { fits(x, $0) } || page.contains { fits(x, $0) } }) else { return nil }
+                let hit = name.filter { n in q.contains { fits($0, n) } }.count
+                return hit > 0 && hit * 2 >= name.count && (!whole || hit == name.count) ? Double(hit) / Double(name.count) : nil
+            }
+            if let share = shares.max() { found.append((e, share)) }
         }
         let best = found.map(\.share).max() ?? 0
         let top = found.filter { $0.share == best }
         return top.count == 1 ? top[0].e : nil
+    }
+}
+
+extension MoodLevels {
+    /// "playful", "kind and lively": well on the way to each word. Nil: one of them isn't on a slider.
+    init?(said: [String]) {
+        guard !said.isEmpty else { return nil }
+        self.init()
+        let far = 0.5 / Double(said.count).squareRoot()
+        for w in said {
+            guard let m = MoodAxis.allCases.first(where: { [$0.low.lowercased(), $0.high.lowercased()].contains(w) }) else { return nil }
+            move(m, to: w == m.low.lowercased() ? -far : far)
+        }
     }
 }
 

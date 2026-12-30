@@ -20,7 +20,7 @@ extension View {
         self.padding(padding).background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// The bubble around a message you sent (style from Settings → Appearance).
+    /// The bubble around a message you sent (style from Settings → Look).
     func userBubble() -> some View {
         modifier(UserBubbleStyle())
     }
@@ -95,6 +95,49 @@ extension View {
     /// Keeps text a comfortable width on wide screens (unfolded, iPad).
     func readableWidth(_ width: CGFloat = Theme.Size.readableWidth) -> some View {
         self.frame(maxWidth: width).frame(maxWidth: .infinity)
+    }
+
+    /// A page's name in its bar. On the open phone it stands at the left: in the middle it would lie
+    /// on the fold. `large`: a place of its own, whose name is large on the Duo's cover.
+    func pageName(_ name: String, large: Bool = false) -> some View { modifier(NamesPage(name: name, isLarge: large)) }
+
+    /// For a page whose name is in it, not in its bar: that begins where a list's head does, also
+    /// when no bar takes room there.
+    func beginsBelowTop() -> some View { modifier(BeginsBelowTop()) }
+}
+
+private struct NamesPage: ViewModifier {
+    let name: String
+    let isLarge: Bool
+    @Environment(\.roomForSources) private var isOpen
+    @Environment(\.isCover) private var isCover
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(isOpen ? "" : name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if isOpen, !name.isEmpty { item(.topBarLeading, Theme.Typography.title) }
+                if isCover, isLarge { item(.title, Theme.Typography.pageTitle) }
+            }
+    }
+
+    private func item(_ place: ToolbarItemPlacement, _ font: Font) -> some ToolbarContent {
+        ToolbarItem(placement: place) {
+            Text(name).font(font).foregroundStyle(Theme.Palette.text).lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: 250, alignment: .leading)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+private struct BeginsBelowTop: ViewModifier {
+    @State private var bar = Theme.Space.xl
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.top, max(0, Theme.Space.xl - bar))
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { bar = $0 }
     }
 }
 
@@ -194,7 +237,6 @@ struct StateRing: View {
     var progress: Double?
     var color = Theme.Palette.working
     var round = false
-    @Environment(\.listMoves) private var moves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let side = Theme.Size.tile + 8
@@ -207,7 +249,7 @@ struct StateRing: View {
                 shape.trim(from: 0, to: max(0.02, min(1, progress)))
                     .stroke(color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
                     .animation(.smooth(duration: 0.5), value: progress)
-            } else if moves, !reduceMotion {
+            } else if !reduceMotion {
                 Turning(color: color).mask { shape.stroke(lineWidth: 2.4) }
             } else {
                 shape.stroke(color.opacity(0.7), lineWidth: 2.4)
@@ -410,7 +452,7 @@ struct StatusLine: View {
     }
 }
 
-/// A site's icon (or a book for the offline library).
+/// A site's icon (or a book for the offline ones).
 struct Favicon: View {
     let domain: String
     var offline = false
@@ -448,7 +490,7 @@ struct SourceChip: View {
         .padding(.leading, Theme.Space.s + 2).padding(.trailing, Theme.Space.l - 1)
         .frame(minHeight: 36)
         .background(Theme.Palette.surface, in: Pill())
-        .contentShape(Pill())
+        .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Source \(source.id): \(source.title), \(source.domain)")
         .accessibilityAddTraits(.isLink)
@@ -645,20 +687,6 @@ struct MoreMenu<Items: View>: View {
     }
 }
 
-/// Copy, with a tick for a moment after.
-struct CopyIcon: View {
-    let text: () -> String
-    @State private var copied = false
-    var body: some View {
-        ActionIcon(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy") {
-            UIPasteboard.general.string = text()
-            copied = true
-            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-        }
-        .contentTransition(.symbolEffect(.replace))
-    }
-}
-
 /// A round icon button (send, stop, mic, voice, +).
 struct RoundIcon: View {
     let symbol: String
@@ -677,21 +705,6 @@ struct RoundIcon: View {
     /// A quiet icon with no fill (mic, +).
     static func plain(_ symbol: String, color: Color = Theme.Palette.textSecondary) -> RoundIcon {
         RoundIcon(symbol: symbol, fill: .clear, foreground: color, bold: false)
-    }
-}
-
-/// A capsule label (model tabs, focus modes, follow-up suggestions).
-struct Chip: View {
-    let text: String
-    var selected = false
-
-    var body: some View {
-        Text(text).lineLimit(1)
-            .font(Theme.Typography.chip)
-            .foregroundStyle(selected ? Theme.Palette.text : Theme.Palette.textSecondary)
-            .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
-            .background(selected ? Theme.Palette.selected : Theme.Palette.surface, in: Pill())
-            .overlay(Pill().strokeBorder(selected ? Theme.Palette.selectedBorder : Theme.Palette.hairline))
     }
 }
 
@@ -964,7 +977,7 @@ struct WhenSeen<Value: Equatable, Content: View>: View {
     }
 }
 
-// MARK: - Gauges and grain
+// MARK: - Grain
 
 /// A fine film grain over glows: drawn once, tiled, still. Lifts flat gradients the way
 /// printed light looks, at no running cost.
@@ -1023,25 +1036,6 @@ struct SheetHead: View {
             Text(title).font(Theme.Typography.title).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Theme.Space.m)
             CrossButton { dismiss() }
-        }
-    }
-}
-
-/// Two halves of a page: side by side when there's room (the unfolded Duo), one under the
-/// other on a phone.
-struct PageColumns<A: View, B: View>: View {
-    @ViewBuilder var first: A
-    @ViewBuilder var second: B
-    @Environment(\.horizontalSizeClass) private var sizeClass
-
-    var body: some View {
-        // the same views either way: what's open or half typed in them stays when the Duo folds
-        let layout = sizeClass == .regular ? AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxxl + Theme.Space.m))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xxl))
-        TwoSides(layout, at: .top) { _ in
-            VStack(alignment: .leading, spacing: Theme.Space.xxl) { first }.frame(maxWidth: .infinity, alignment: .topLeading)
-        } second: { _ in
-            VStack(alignment: .leading, spacing: Theme.Space.xxl) { second }.frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 }
@@ -1125,224 +1119,6 @@ struct PageRow: View {
     }
 }
 
-/// A small ring that fills to `fraction`, with a symbol (or letters) in the middle and a
-/// caption under it. Several sit on a `BezelRail`, or in a row on the page (`onPage`).
-struct RingGauge: View {
-    let fraction: Double
-    let color: Color
-    var symbol: String? = nil
-    var letters: String? = nil
-    var caption: String? = nil
-    let label: String
-    /// dimmed when another ring is picked
-    var dimmed = false
-    var onPage = false
-    /// picks this ring; nil for a ring that only shows something
-    var action: (() -> Void)? = nil
-
-    private var ink: Color { onPage ? Theme.Palette.text : .white }
-    private var text: String { caption ?? "\(Int((fraction * 100).rounded()))%" }
-
-    var body: some View {
-        if let action {
-            Button(action: action) { ring }.buttonStyle(.press)
-        } else {
-            ring.allowsHitTesting(false)   // a scroll that starts on it still scrolls the page
-        }
-    }
-
-    private var ring: some View {
-        VStack(spacing: Theme.Space.xs) {
-            ZStack {
-                Circle().stroke(ink.opacity(0.14), lineWidth: 3)
-                Circle().trim(from: 0, to: min(1, max(0.001, fraction)))
-                    .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(Theme.Motion.roll, value: fraction)
-                if let symbol {
-                    Image(systemName: symbol).font(.system(size: 15, weight: .regular)).foregroundStyle(ink)
-                } else if let letters {
-                    Text(letters).font(.system(size: 13, weight: .medium)).foregroundStyle(ink)
-                }
-            }
-            .frame(width: 44, height: 44)
-            Text(text)
-                .font(.system(size: 14, weight: .regular)).foregroundStyle(ink.opacity(0.85))
-                .lineLimit(1).minimumScaleFactor(0.7).rolling(text)
-        }
-        .frame(minWidth: 56)
-        .opacity(dimmed ? 0.45 : 1)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(caption ?? "\(Int((fraction * 100).rounded())) percent")
-    }
-}
-
-// MARK: - Bezel rail
-
-/// The outline of a bezel rail: a tab growing out of the screen's trailing edge, round on
-/// the inside, curving into the edge above and below. The rect includes those curves, so
-/// it is `fillet` taller than the rail at each end.
-struct BezelTab: Shape {
-    var fillet: CGFloat = BezelRail<EmptyView>.fillet
-
-    func path(in r: CGRect) -> Path {
-        let f = min(fillet, r.height / 4)
-        let top = r.minY + f, bottom = r.maxY - f
-        let round = min(r.width / 2, (bottom - top) / 2)
-        var p = Path()
-        p.move(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addArc(tangent1End: CGPoint(x: r.maxX, y: top), tangent2End: CGPoint(x: r.minX, y: top), radius: f)
-        p.addArc(tangent1End: CGPoint(x: r.minX, y: top), tangent2End: CGPoint(x: r.minX, y: bottom), radius: round)
-        p.addArc(tangent1End: CGPoint(x: r.minX, y: bottom), tangent2End: CGPoint(x: r.maxX, y: bottom), radius: round)
-        p.addArc(tangent1End: CGPoint(x: r.maxX, y: bottom), tangent2End: CGPoint(x: r.maxX, y: r.maxY), radius: f)
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
-/// Ring gauges stacked on a pure black rail that meets the screen's trailing edge, so on
-/// the phone it reads as part of the frame (black in light mode too). Where the screen
-/// doesn't reach the display edge (a sheet in the middle of the Duo's inner screen) it
-/// stands free as a black capsule instead. Place it with `bezelRail(_:rail:)` and `BezelRailSpace`.
-struct BezelRail<Content: View>: View {
-    static var width: CGFloat { 72 }
-    static var fillet: CGFloat { 18 }
-    /// gap from the screen edge when the rail can't touch the display edge
-    static var insetMargin: CGFloat { 12 }
-
-    var attached = true
-    var spacing: CGFloat = 14
-    var width = Self.width
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(spacing: spacing) { content }
-            .padding(.top, 16).padding(.bottom, 16)
-            .frame(width: width)
-            .background {
-                Group {
-                    if attached {
-                        BezelTab(fillet: Self.fillet).fill(.black)
-                            .padding(.vertical, -Self.fillet)
-                            .flipsForRightToLeftLayoutDirection(true)
-                    } else {
-                        Pill().fill(.black).overlay(Pill().strokeBorder(.white.opacity(0.08)))
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            .environment(\.colorScheme, .dark)
-    }
-}
-
-/// Where a bezel rail sits on a scrolling screen. The row beside it keeps a space and
-/// reports where it is; the screen draws the rail on its own trailing edge, level with
-/// that space. That way the rail meets the display edge even inside an inset List, whose
-/// rows stop short of the edge and clip what they draw.
-@MainActor @Observable final class BezelRailSlot {
-    /// the kept space, in global coordinates
-    var frame: CGRect = .null
-    /// trailing edge of the row the space sits in, and of the screen, in global coordinates
-    var rowMaxX: CGFloat = .nan
-    var hostMaxX: CGFloat = .nan
-    var attached = true
-    var onScreen = false
-    /// The Duo's cover keeps a column on the right for its clock and the back button: the
-    /// rail goes there, under them, and doesn't scroll. Global y of its top; nil elsewhere.
-    var columnTop: CGFloat?
-
-    /// how much of the rail's width the row has to keep, given how far it stops short of
-    /// the screen edge
-    var keptWidth: CGFloat {
-        let reach = attached ? 0 : BezelRail<EmptyView>.insetMargin
-        guard !rowMaxX.isNaN, !hostMaxX.isNaN else { return BezelRail<EmptyView>.width + reach }
-        return max(0, BezelRail<EmptyView>.width + reach - max(0, hostMaxX - rowMaxX))
-    }
-}
-
-/// The space a row keeps for its bezel rail: put it last in an HStack whose row is marked
-/// with `bezelRailRow`, with the same rings the screen draws.
-struct BezelRailSpace<R: View>: View {
-    let slot: BezelRailSlot
-    @ViewBuilder var rail: R
-
-    var body: some View {
-        Group {
-            if slot.columnTop != nil {
-                Color.clear.frame(width: 0, height: 0)   // the rail is outside the page's content
-            } else {
-                BezelRail { rail }.hidden().frame(width: slot.keptWidth, alignment: .leading)
-            }
-        }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.frame = $0 }
-            .onAppear { slot.onScreen = true }
-            .onDisappear { slot.onScreen = false }
-    }
-}
-
-extension View {
-    /// Mark the row that keeps the rail's space, so the space can allow for the gap between
-    /// the row and the screen edge.
-    func bezelRailRow(_ slot: BezelRailSlot) -> some View {
-        onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { slot.rowMaxX = $0 }
-    }
-
-    /// Draw a bezel rail on this screen's trailing edge, level with the space its row keeps.
-    func bezelRail<R: View>(_ slot: BezelRailSlot, @ViewBuilder rail: @escaping () -> R) -> some View {
-        modifier(BezelRailHost(slot: slot, rail: rail))
-    }
-}
-
-private struct BezelRailHost<R: View>: ViewModifier {
-    let slot: BezelRailSlot
-    let rail: () -> R
-
-    private func top(_ hostTop: CGFloat) -> CGFloat {
-        if let y = slot.columnTop { return y - hostTop }
-        return slot.frame.isNull ? 0 : slot.frame.minY - hostTop
-    }
-
-    func body(content: Content) -> some View {
-        content
-        .onGeometryChange(for: Bool.self) { $0.isDuoCover } action: { cover in
-            slot.columnTop = cover ? 292 : nil
-        }
-        .onChange(of: slot.columnTop != nil && slot.onScreen, initial: true) { _, taken in HeatWatch.shared.columnTaken = taken }
-        .onDisappear { HeatWatch.shared.columnTaken = false }
-        .overlay {
-            // below the top bar (it slides under it like the rows do), to the display edge
-            // at the sides and bottom
-            GeometryReader { g in
-                let host = g.frame(in: .global)
-                let cover = slot.columnTop != nil   // always at the edge there, as wide as the clock's column
-                BezelRail(attached: cover || slot.attached, width: cover ? 82 : BezelRail<EmptyView>.width) { rail() }
-                    .fixedSize()
-                    .padding(.trailing, cover || slot.attached ? 0 : BezelRail<EmptyView>.insetMargin)
-                    .offset(y: top(host.minY))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .opacity(slot.onScreen && (slot.columnTop != nil || !slot.frame.isNull) ? 1 : 0)
-            }
-            .clipped()
-            .ignoresSafeArea(edges: [.horizontal, .bottom])
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { maxX in
-                slot.hostMaxX = maxX
-                slot.attached = Self.reachesDisplayEdge(maxX)
-            }
-        }
-    }
-
-    /// whether the screen's trailing edge is the window's (not a sheet floating mid-screen)
-    @MainActor private static func reachesDisplayEdge(_ maxX: CGFloat) -> Bool {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        guard let w = window?.bounds.width else { return true }
-        return abs(w - maxX) < 1
-    }
-}
-
 // MARK: - Button styles
 
 /// Every tappable thing presses in a little.
@@ -1383,7 +1159,7 @@ extension ButtonStyle where Self == WideButtonStyle {
     static var wideQuiet: WideButtonStyle { .init() }
 }
 
-/// The buttons behind a swiped row: 44 pt pills, ink for the main one.
+/// Buttons with a word on them: 44 pt pills, ink for the main one.
 struct PillButtonStyle: ButtonStyle {
     var main = false
     func makeBody(configuration: Configuration) -> some View {
@@ -1392,7 +1168,7 @@ struct PillButtonStyle: ButtonStyle {
             .lineLimit(1).fixedSize()
             .foregroundStyle(configuration.role == .destructive ? Theme.Palette.danger : main ? Theme.Palette.onProminent : Theme.Palette.text)
             .padding(.horizontal, Theme.Space.xl + 1)
-            .frame(height: Theme.Size.iconButton)
+            .frame(minHeight: Theme.Size.iconButton)
             .background(main ? Theme.Palette.prominent : Theme.Palette.selected, in: Pill())
             .opacity(configuration.isPressed ? 0.8 : 1)
             .contentShape(Pill())

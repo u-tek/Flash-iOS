@@ -504,8 +504,7 @@ struct VoiceModeView: View {
 
     private var names: some View {
         VStack(spacing: Theme.Space.s) {
-            ModelTitle(label: providers.label(model), color: light == .rest ? Theme.Glows.ready.a : light.glow(rest: Theme.Glows.ready).a,
-                       images: takesImages) { picking = true }
+            ModelPill(ref: model, images: takesImages) { picking = true }
             voiceStatus
         }
         .frame(maxWidth: .infinity)

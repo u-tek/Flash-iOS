@@ -128,7 +128,7 @@ final class LanguageTeacherTests: XCTestCase {
         v.screen = LanguageScreen(step: step, task: task, detail: ["They looked at it for 20 seconds."])
         var m = v.say("I forgot this one", &s, at: now, calendar: cal)
         var told = m.request!.turns.last!.text
-        for x in ["On the screen: Recognise, they see 天气, to choose from", "The answer is weather. They haven't answered yet.", "They looked at it for 20 seconds.", "Dictionary: 天气 (tiān qì): weather", "[The learner]\nI forgot this one"] { XCTAssertTrue(told.contains(x), "\(x) in\n\(told)") }
+        for x in ["On the screen: Multiple choice, they see 天气, to choose from", "The answer is weather. They haven't answered yet.", "They looked at it for 20 seconds.", "Dictionary: 天气 (tiān qì): weather", "[The learner]\nI forgot this one"] { XCTAssertTrue(told.contains(x), "\(x) in\n\(told)") }
         XCTAssertFalse(told.contains("Next, already chosen"), "not while something is going on")
         v.screen.said = "park"; v.screen.how = .wrong
         m = v.say("ok", &s, at: now, calendar: cal); told = m.request!.turns.last!.text
@@ -176,7 +176,7 @@ final class LanguageTeacherTests: XCTestCase {
         XCTAssertNotNil(h.step); XCTAssertEqual(v.wish.about, "food")
         var bare = LanguageAskingTests.study(40, phone: [.model]), w = LanguageVisit(bare, hasModel: true, at: now, calendar: cal)
         _ = w.say("hm", &bare, at: now, calendar: cal)
-        h = w.hear("[[exercise: say 天气]]", &bare, at: now, calendar: cal); XCTAssertNil(h.step); XCTAssertTrue(h.request!.turns.last!.text.contains("Say needs the microphone and something that writes down speech."))
+        h = w.hear("[[exercise: say 天气]]", &bare, at: now, calendar: cal); XCTAssertNil(h.step); XCTAssertTrue(h.request!.turns.last!.text.contains("“Say it” needs the microphone and something that writes down speech."))
     }
 
     func testAVisitWithoutAModel() {
@@ -188,7 +188,7 @@ final class LanguageTeacherTests: XCTestCase {
         XCTAssertTrue(said("Why 两 and not 二?").plain.hasPrefix("Before a measure word, two is 两")); XCTAssertEqual(said("How do I say umbrella?").plain, "雨伞 (yǔ sǎn): umbrella")
         XCTAssertEqual(said("What's the meaning of life?").plain, "That takes a language model.")
         let new = said("teach me something new"); XCTAssertEqual(new.step?.activity, "meet"); XCTAssertTrue(new.plain.hasPrefix("Meet"))
-        XCTAssertNil(said("let's talk").step); XCTAssertEqual(said("let's talk").plain, "Talk needs a language model.")
+        XCTAssertNil(said("let's talk").step); XCTAssertEqual(said("let's talk").plain, "“Conversation” needs a language model.")
         let step = s.step("recall", words: ["天气", "朋友"])!
         let done = v.finished(step, [LanguageResult("recall", .word("天气"), .meaning, .right, at: now), LanguageResult("recall", .word("朋友"), .meaning, .wrong, at: now)], seconds: 30, &s, at: now, calendar: cal)
         XCTAssertTrue(done.plain.hasPrefix("1 of 2. 朋友 (péng you): friend.\n"), done.plain)

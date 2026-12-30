@@ -26,8 +26,7 @@ struct PCScreenPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .roomForAskBox()
             .screenBackground()
-            .navigationTitle("PC screen")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(isLaptop ? "" : SettingsDesk.name("model.pc.screen"))
             .toolbar {
                 if isLaptop, let pc = PCLink.shared.pc { ToolbarItem(placement: .principal) { PCNamePill(name: pc.name, isOpen: desk.isOpen) } }
                 if isLaptop, desk.isWorking { ToolbarItem(placement: .topBarTrailing) { Button("Stop") { desk.stop() } } }
@@ -158,12 +157,13 @@ private struct PCNamePill: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.s + 2) {
-            GlowDot(color: isOpen ? Theme.Glows.ready.a : Theme.Palette.textTertiary)
+            if isOpen { GlowDot(color: Theme.Glows.ready.a) }
             Text(verbatim: name).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1)
         }
         .padding(.horizontal, Theme.Space.l).frame(height: 36)
         .glassEffect(.regular, in: Pill())
         .accessibilityElement(children: .combine)
+        .accessibilityValue(isOpen ? "On" : "Off")
     }
 }
 
@@ -283,7 +283,7 @@ private struct PCStepRow: View {
         case .task, .said: EmptyView()
         case .going: GlowDot(color: Theme.Glows.thinking.a)
         case .done: Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary).accessibilityLabel("Done")
-        case .failed: GlowDot(color: Theme.Palette.danger)
+        case .failed: Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Palette.danger).accessibilityLabel("Failed")
         }
     }
 }

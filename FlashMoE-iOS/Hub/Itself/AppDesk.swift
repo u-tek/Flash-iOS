@@ -4,7 +4,7 @@
  * go through the chat's model, whose app_ tools (AppTools.swift) end up here too.
  *
  * Whatever is done can be taken back, and says so. Changes can be for a while: they go back by
- * themselves, also when the app was closed meanwhile. The privacy shield, the journal's lock and
+ * themselves, also when the app was closed meanwhile. Hide personal details, the journal's lock and
  * the "ask first" switches are never turned off from here: their row is opened, for your tap.
  * "Watch this" writes down what you do by hand and keeps it under a name of its own.
  */
@@ -315,15 +315,22 @@ final class AppDesk {
             remember("Delete") { HubServices.shared.store.restore(was); HubServices.shared.router.path = path }
             return Outcome(said: "Deleted “\(was.title)”", moved: true)
         case .seal:
-            guard Seal.fits(was) else { return Outcome(said: "This chat can’t be sealed", worked: false) }
+            guard Seal.fits(was) else { return Outcome(said: "This chat can’t be made private", worked: false) }
             Seal.close(chat)
-            return Outcome(said: "Sealed")
+            return Outcome(said: "Private")
         case .unseal:
             // only its switch does that
-            guard was.sealed else { return Outcome(said: "It isn’t sealed") }
+            guard was.sealed else { return Outcome(said: "It isn’t private") }
             stepAside()
             if hub.router.openChat != chat { hub.router.open(.chat(chat)) }
-            return Outcome(said: "Unsealing needs your tap", needsTap: true, moved: true)
+            return Outcome(said: "Turning Private off needs your tap", needsTap: true, moved: true)
+        case .tone(let levels):
+            guard let m = MoodDesk.model(was) else { return Outcome(said: "This model’s tone can’t be changed", worked: false) }
+            store.update(chat, touch: false) { $0.mood = levels.isResting ? nil : levels }
+            remember("Tone") { HubServices.shared.store.update(chat, touch: false) { $0.mood = was.mood } }
+            // the first time it has to be found out what moves this model's: the sliders say how far that is
+            if !MoodDesk.shared.isKnown(m) { stepAside(); MoodDesk.shared.show(chat) }
+            return Outcome(said: "Tone: \(levels.name ?? "Normal")")
         }
     }
 

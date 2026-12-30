@@ -260,7 +260,7 @@ struct CompareView: View {
     @Environment(ConversationStore.self) private var store
     @Environment(ProviderStore.self) private var providers
     @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.fold) private var fold
+    @Environment(\.crease) private var fold
     @Environment(\.foldStage) private var pages
     @State private var session: CompareSession
     @State private var stage = AskStage.shared
@@ -275,7 +275,7 @@ struct CompareView: View {
 
     private var ask: AskModel { stage.model(for: .compare(chat)) }
     private var wide: Bool { width == .regular }
-    /// Two answers on two pages.
+    /// Two answers on two pages: on the open phone, flat too.
     private var isBook: Bool { fold.way == .book && kept == nil && session.columns.count == 2 }
 
     var body: some View {
@@ -344,7 +344,7 @@ struct CompareView: View {
 
     /// An answer on each page, under what was asked.
     private var book: some View {
-        TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
+        TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), open: true, at: .top) { _ in
             if let c = session.columns.first { card(c, isPage: true) }
         } second: { _ in
             if let c = session.columns.last { card(c, isPage: true) }
@@ -403,7 +403,7 @@ struct CompareView: View {
     private func cards(_ page: CGFloat, _ fold: Fold) -> some View {
         let n = max(1, session.columns.count + (needsOne ? 1 : 0)), gap = Theme.Space.m
         let edge = wide ? Theme.Space.page : Theme.Space.xl
-        // the Duo partly folded: two cards, one on each side
+        // the open Duo: two cards, one on each side
         let halves = n == 2 && kept == nil && fold.way == .book ? fold.sides(of: CGRect(x: edge, y: 0, width: page - edge * 2, height: 1)) : nil
         let each = kept != nil ? page - edge * 2 : wide ? (page - edge * 2 - gap * CGFloat(n - 1)) / CGFloat(n) : min(312, (page * 0.86).rounded())
         let first = halves?.first.width ?? max(200, each), other = halves?.second.width ?? max(200, each)
@@ -443,7 +443,7 @@ struct CompareView: View {
     @ViewBuilder private var list: some View {
         ForEach(session.others, id: \.self) { ref in
             let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: false, providers)
-            PaneRow(title: goes.name, symbol: goes.leaves ? "cloud" : "iphone", value: goes.leaves ? goes.price : nil) {
+            PaneRow(title: goes.name, symbol: ModelPlace(ref, providers).symbol, value: goes.leaves ? goes.price : nil) {
                 withAnimation(Theme.Motion.page) { session.add(ref) }
             }
         }
@@ -454,7 +454,7 @@ struct CompareView: View {
         ForEach(session.others, id: \.self) { ref in
             let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: false, providers)
             Button { withAnimation(Theme.Motion.page) { pick(ref) } } label: {
-                Label(goes.name, systemImage: goes.leaves ? "cloud" : "iphone")
+                Label(goes.name, systemImage: ModelPlace(ref, providers).symbol)
                 if goes.leaves, let p = goes.price { Text(p) }
             }
         }
@@ -500,7 +500,7 @@ private struct CompareCard<Choices: View, More: View>: View {
             HStack(spacing: Theme.Space.s) {
                 Menu { choices() } label: {
                     HStack(spacing: Theme.Space.s) {
-                        Circle().fill(isCloud ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7).accessibilityLabel(isCloud ? "Cloud" : "Phone")
+                        ModelPlace(column.ref, providers).mark
                         Text(ModelTitle.short(column.label)).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
                     }
                     .frame(minHeight: Theme.Size.iconButton)
@@ -538,18 +538,13 @@ private struct CompareCard<Choices: View, More: View>: View {
 
     @ViewBuilder private var answer: some View {
         if let m = column.reply {
-            MessageView(message: m, asked: asked, isStreaming: column.state == .running, onPreview: onPreview)
+            MessageView(message: m, asked: asked, isStreaming: column.state == .running, hasButtons: column.state == .done, onPreview: onPreview)
         }
         if let e = column.error {
             TroubleLine(text: e, trouble: nil, fix: nil)
             Button("Again", action: onAgain).buttonStyle(.pillQuiet)
         }
         more()
-    }
-
-    private var isCloud: Bool {
-        if case .cloud = WhereItGoes.place(of: column.ref, providers) { return true }
-        return false
     }
 
     @ViewBuilder private var time: some View {

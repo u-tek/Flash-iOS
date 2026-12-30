@@ -84,7 +84,7 @@ public enum NextThings {
             if ago > -60, ago < 3600 { add(1, "shot \(s.id)", .shot(s.id), "Explain", "Screenshot, \(time(s.taken))") }
         }
         if let l = phone.link { add(2, "link \(l)", .link, "Sum up", "Copied link") }
-        if let l = phone.loose { add(4, "loose \(l.id) \(day)", .loose(l.id), "Loose end", l.text) }
+        if let l = phone.loose { add(4, "loose \(l.id) \(day)", .loose(l.id), "To do", l.text) }
         if let p = phone.picture, now.timeIntervalSince(p.changed) < 3 * 86400 {
             add(4, "picture \(p.id) \(p.versions)", .picture(p.id), "Keep editing", p.versions == 2 ? "1 change" : "\(p.versions - 1) changes")
         }

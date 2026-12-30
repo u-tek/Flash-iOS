@@ -1,5 +1,5 @@
 /*
- * LearnWordRain.swift — word rain on the Learn page: for a minute the words that are fading fall over the board, on the open phone over both
+ * LearnWordRain.swift — falling words on the Learn page: for a minute the words that are fading fall over the board, on the open phone over both
  * pages and never on the fold, and each is caught by tapping what it means or by saying it. It stands still while the phone is
  * being shut or something else is looked at, and goes on after. At the end the ones that got away stand there large. Which words
  * fall, how fast, and what comes of it is worked out in HubKit's DrillRain.

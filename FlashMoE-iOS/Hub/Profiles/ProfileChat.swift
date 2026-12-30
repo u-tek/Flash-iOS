@@ -204,7 +204,7 @@ enum ProfileChat {
         // a small model reads slowly: only what this is about
         let parts = onPhone ? ProfileGuide.parts(for: asked, having: p) : Set(ProfileGuide.Part.allCases)
         var system = """
-        You’re changing the app the user is in, as they ask: an AI app on their iPhone, with Home (a greeting and one ask box), chats, a journal, companions, pictures, a browser and files. \
+        You’re changing the app the user is in, as they ask: an AI app on their iPhone, with Home (a greeting and one ask box), chats, a journal, companions, learning a language, pictures, a browser, files and routines (called Tonight before). \
         What you change is on their screen at once, around this chat. Have taste: make it feel designed as one thing, do all of what they asked, and add what makes it good rather than the least that counts. \
         Don’t ask before trying; they can undo. Give a new profile a short name and a symbol that fit.
 

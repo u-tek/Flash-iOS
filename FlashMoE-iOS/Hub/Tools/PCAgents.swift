@@ -118,7 +118,7 @@ final class PCJobStore {
     func refresh(_ id: String) async throws -> PCJob? {
         guard var job = job(id) else { return nil }
         guard let host = SSHHosts.all.first(where: { $0.id == job.hostId }) else {
-            throw SSHError.connect("The computer \(job.hostName) was removed from Settings → Connections.")
+            throw SSHError.connect("The computer \(job.hostName) was removed from Settings → Computers.")
         }
         let cmd = SSHTransfer.isWindows(host) ? PCAgentScripts.statusWindows(job.id) : PCAgentScripts.statusUnix(job.id)
         let out = try await SSH.run(host, cmd, timeout: 40, maxBytes: 200_000, isNews: false)
@@ -319,7 +319,7 @@ struct PCAgentStartTool: AgentTool {
     func run(_ arguments: JSONValue, context: ToolContext) async throws -> ToolOutput {
         guard let host = SSHHosts.find(arguments["host"]?.stringValue ?? "") else {
             let names = SSHHosts.all.map(\.name)
-            return .error(names.isEmpty ? "No computers are set up. The user can add one in Settings → Connections."
+            return .error(names.isEmpty ? "No computers are set up. The user can add one in Settings → Computers."
                           : "No computer called \(arguments["host"]?.stringValue ?? ""). Choose from: \(names.joined(separator: ", ")).")
         }
         guard let task = arguments["task"]?.stringValue, !task.isEmpty else { return .error("Missing task.") }
@@ -328,7 +328,7 @@ struct PCAgentStartTool: AgentTool {
         let full = arguments["full_access"]?.boolValue ?? false
         let job = try await PCJobStore.shared.start(host: host, folder: folder, agent: agent, task: task, fullAccess: full,
                                                        chat: context.conversationId)
-        return ToolOutput("Started \(agent.name) on \(host.name) in \(folder) (job \(job.id)). It keeps working on its own; check it with pc_agent_status. The user can follow it in Settings → Coding agents.")
+        return ToolOutput("Started \(agent.name) on \(host.name) in \(folder) (job \(job.id)). It keeps working on its own; check it with pc_agent_status. The user can follow it in Settings → Computers.")
     }
 }
 

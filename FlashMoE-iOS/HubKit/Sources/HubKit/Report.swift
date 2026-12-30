@@ -97,11 +97,4 @@ extension NightPlan {
         if m < 60 { return "\(m) min" }
         return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
     }
-
-    /// When a night's work would start: now if it's late already, or 11 pm.
-    public static func start(from now: Date, calendar: Calendar = .current) -> Date {
-        let hour = calendar.component(.hour, from: now)
-        if hour >= 23 || hour < 6 { return now }
-        return calendar.date(bySettingHour: 23, minute: 0, second: 0, of: now) ?? now
-    }
 }

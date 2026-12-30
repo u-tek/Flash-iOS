@@ -138,7 +138,7 @@ final class LearnTalking: LearnExercise {
             if isToMend { out += [LearnPart("You said \(talk.was). "), LearnPart(desk.cantTalk ? "Write it again" : "Say it again", .act("mend"))] }
             else if out.isEmpty { out = [LearnPart("That was all of it.")] }
             // all of it from the start, with their own voice
-            if let s = desk.study, talk.tape.script(s).isWorthIt { out += [LearnPart(isToMend ? " or " : before.isEmpty ? " " : ""), LearnPart(isToMend ? "hear the talk" : "Hear the talk", .act("hear"))].filter { !$0.text.isEmpty } }
+            if let s = desk.study, talk.tape.script(s).isWorthIt { out += [LearnPart(isToMend ? " or " : before.isEmpty ? " " : ""), LearnPart(isToMend ? "hear the conversation" : "Hear the conversation", .act("hear"))].filter { !$0.text.isEmpty } }
         } else {
             if talk.turns.count == 1 { out.append(LearnPart("\(scene.title). You’re \(scene.learner). ")) }
             out.append(LearnPart("How do I say it?", .act("how")))

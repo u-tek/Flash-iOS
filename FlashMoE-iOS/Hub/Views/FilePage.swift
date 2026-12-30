@@ -17,10 +17,11 @@ struct FilePage: View {
     var body: some View {
         FileBody(ref: ref, page: .file(ref))
             .screenBackground()
-            .navigationTitle(ref.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(ref.name)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ShareFile(file: ref, chat: FileDesk.on(ref).chat, delete: isMine ? { deleting = true } : nil) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    MoreMenu(of: ref.name, ground: .bar) { FileActions(file: ref, chat: FileDesk.on(ref).chat, delete: isMine ? { deleting = true } : nil) }
+                }
             }
             .confirmationDialog("Delete “\(ref.name)”?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
@@ -34,22 +35,27 @@ struct FilePage: View {
     private var isMine: Bool { ref.url.path.hasPrefix(Workspace.root.path) }
 }
 
-struct ShareFile: View {
+/// What can be done with a file: on its page, and on its tile.
+struct FileActions: View {
     let file: FileRef
     /// the chat it stands beside
     var chat: UUID? = nil
+    /// It's among the app's pages, where a quiz or a podcast has a page to open.
+    var asks = true
     var delete: (() -> Void)? = nil
     @Environment(AppRouter.self) private var router
     @Environment(\.roomForSources) private var room
 
     var body: some View {
-        Menu {
-            ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
-            Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: file, room: room) }
+        ShareLink(item: file.url) { Label("Share", systemImage: "square.and.arrow.up") }
+        if asks, FileRef.reads(file.url) {
             Button("Quiz me on this", systemImage: "questionmark.square") { router.push(.quiz(QuizStore.shared.about(file, chat: chat))) }
-            if let delete { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
-        } label: { Image(systemName: "square.and.arrow.up") }
-        .accessibilityLabel("Share")
+            Button("Make a podcast", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: file, room: room) }
+        }
+        if let delete {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+        }
     }
 }
 

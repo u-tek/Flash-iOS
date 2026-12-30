@@ -214,7 +214,7 @@ final class ExamStore {
     /// The next thing to ask in an exam, and of whom.
     struct Ask { let who: ExamRound.Who; let question: ExamQuestion; let ref: ModelRef; let name: String; let number: Int; let count: Int }
     func next(_ id: UUID) throws -> Ask? {
-        guard let r = round(id) else { throw ProviderError("This exam was deleted.") }
+        guard let r = round(id) else { throw ProviderError("This test was deleted.") }
         for (who, key, name) in [(ExamRound.Who.old, r.old, r.oldName), (.new, r.new, r.newName)] {
             guard let q = r.open(who).first else { continue }
             guard let ref = Self.ref(key), !ref.isGone else { throw ProviderError("\(name) isn't there any more.") }
@@ -251,7 +251,7 @@ final class ExamStore {
 
     /// What goes out is in the outbox, and stops there when the question's chat was sealed.
     private func stream(_ request: ChatRequest, of made: ProviderFactory.Resolved, from chat: UUID?) -> AsyncThrowingStream<AgentEvent, Error> {
-        SentFrom.$now.withValue(SentFrom(chat: chat, page: "Exam")) {
+        SentFrom.$now.withValue(SentFrom(chat: chat, page: AppPlace.exam.name)) {
             Agent.run(provider: made.provider, request: request, tools: [], modelLabel: made.label,
                       context: ToolContext(conversationId: UUID()), maxSteps: 1, saveImage: { _, _ in nil }, approve: { _ in false })
         }
@@ -261,7 +261,7 @@ final class ExamStore {
     func say(_ id: UUID) {
         guard UIApplication.shared.applicationState != .active, let r = round(id) else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Your exam"
+        content.title = AppPlace.exam.name
         content.body = "\(r.newName) is ready to judge"
         content.sound = .default
         content.userInfo = ["exam": id.uuidString]

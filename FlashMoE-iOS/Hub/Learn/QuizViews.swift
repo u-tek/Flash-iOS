@@ -123,8 +123,7 @@ struct QuizPage: View {
         page
             .softTop()
             .screenBackground()
-            .navigationTitle(run?.isOver == true || id == nil ? "Quiz" : store.quiz(id)?.title ?? "Quiz")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageName(run?.isOver == true || id == nil ? "Quiz" : store.quiz(id)?.title ?? "Quiz")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
             .confirmationDialog("Delete this quiz?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
@@ -163,13 +162,12 @@ struct QuizPage: View {
     }
 
     private var menu: some View {
-        Menu {
+        MoreMenu(ground: .bar) {
             if hasHinge, id != nil, run != nil { Button("Quiz a friend", systemImage: "person.wave.2") { withFriend = true } }
             Toggle("Answer in words", isOn: $inWords)
             Toggle(SettingsDesk.name(QuizStore.remindKey), isOn: Binding(get: { store.reminds }, set: { store.reminds = $0 }))
             if id != nil { Button("Delete", systemImage: "trash", role: .destructive) { deleting = true } }
-        } label: { Image(systemName: "ellipsis") }
-        .accessibilityLabel("More")
+        }
     }
 
     // MARK: being written

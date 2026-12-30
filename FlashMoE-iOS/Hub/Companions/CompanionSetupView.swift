@@ -27,21 +27,12 @@ struct CompanionSetupView: View {
     var body: some View {
         ScrollView {
             if let c = companion {
-                Group {
-                    if wide {
-                        HStack(alignment: .top, spacing: Theme.Space.xxxl) {
-                            portrait(c, height: 400).frame(maxWidth: 320)
-                            asked(c).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    } else {
-                        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                            portrait(c, height: cover ? 200 : 280)
-                            asked(c)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: Theme.Space.xl) {
+                    portrait(c, height: cover ? 200 : 280)
+                    asked(c)
                 }
                 .padding(.horizontal, wide ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.m)
-                .readableWidth(wide ? 900 : Theme.Size.readableWidth)
+                .readableWidth()
             }
         }
         .softTop()

@@ -6,9 +6,17 @@
 import SwiftUI
 import HubKit
 
+/// What the sheet is opened for from a chat's menu.
+enum PromptDraft: String, Identifiable {
+    case new, edit
+    var id: String { rawValue }
+}
+
 struct SystemPromptSheet: View {
     /// Nil: the one for every chat.
     let chat: UUID?
+    /// It starts with nothing, whatever the chat has.
+    var isNew = false
     @Environment(ConversationStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var shelf = PromptShelf.shared
@@ -74,18 +82,24 @@ struct SystemPromptSheet: View {
 
     private func row(_ p: SavedPrompt) -> some View {
         let isOn = kept?.id == p.id
-        return Button { pick(p) } label: { SettingsLabel(p.name, isOn ? "checkmark" : "text.quote") }
-            .accessibilityAddTraits(isOn ? .isSelected : [])
-            .swipeActions { Button("Delete", role: .destructive) { shelf.delete(p.id) } }
-            .contextMenu {
-                Button("Rename", systemImage: "pencil") { name = p.name; renaming = p }
-                Button("Delete", systemImage: "trash", role: .destructive) { shelf.delete(p.id) }
-            }
+        return HStack(spacing: 0) {
+            Button { pick(p) } label: { SettingsLabel(p.name, isOn ? "checkmark" : "text.quote").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                .buttonStyle(.press)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            MoreMenu(of: p.name) { menu(p) }
+        }
+        .contextMenu { menu(p) }
+    }
+
+    @ViewBuilder private func menu(_ p: SavedPrompt) -> some View {
+        Button("Rename", systemImage: "pencil") { name = p.name; renaming = p }
+        Button("Delete", systemImage: "trash", role: .destructive) { shelf.delete(p.id) }
     }
 
     // MARK: what the buttons do
 
     private func read() {
+        if isNew { return }
         if let chat {
             text = store.conversation(chat)?.systemPrompt ?? ""
             alone = store.conversation(chat)?.promptAlone ?? false
@@ -118,6 +132,7 @@ struct SystemPromptSheet: View {
     }
 
     private func keep() {
+        if isNew, isEmpty { return }
         let own = isEmpty ? nil : text, only = !isEmpty && alone
         if let chat {
             store.update(chat, touch: false) { c in

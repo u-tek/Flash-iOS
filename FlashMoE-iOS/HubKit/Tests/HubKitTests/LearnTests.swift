@@ -108,7 +108,7 @@ final class LearnTests: XCTestCase {
         for q in ["rain", "茶", "san yu x", "brella y"] { XCTAssertFalse(has(q, u), q) }
         XCTAssertTrue(LearnFind("  ").isEmpty)
         let s = LearnEvent(.story, "火车几点开？", own: "What time does the train leave?", text: "他问")
-        XCTAssertTrue(LearnFind("story").fits(s)); XCTAssertTrue(LearnFind("train").fits(s)); XCTAssertTrue(LearnFind("tuesday").fits(s, day: "Tuesday 22 December")); XCTAssertFalse(LearnFind("talk").fits(s))
+        XCTAssertTrue(LearnFind("story").fits(s)); XCTAssertTrue(LearnFind("train").fits(s)); XCTAssertTrue(LearnFind("tuesday").fits(s, day: "Tuesday 22 December")); XCTAssertFalse(LearnFind("talk").fits(s)); XCTAssertTrue(LearnFind("conversation").fits(LearnEvent(.talk, "Café")))
         XCTAssertTrue(LearnFind("shui").fits(LearnEvent(.word, "水", own: "water"), reading: "shuǐ")); XCTAssertFalse(LearnFind("word").fits(LearnEvent(.word, "水", own: "water")), "every word is one")
     }
 

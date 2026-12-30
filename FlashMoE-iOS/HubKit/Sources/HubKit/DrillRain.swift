@@ -1,5 +1,5 @@
 /*
- * DrillRain.swift — word rain: for a minute the words that are fading fall, and each is caught by tapping what it means or
+ * DrillRain.swift — falling words: for a minute the words that are fading fall, and each is caught by tapping what it means or
  * by saying it before it reaches the ground. It falls slower after a miss and a little faster after a quick catch. What
  * comes of it are ordinary answers, with how long they took. The page only tells the time; the same seed and the
  * same answers give the same rain.
@@ -190,8 +190,8 @@ enum DrillMeanings {
 
 public extension LanguageActivity {
     /// `DrillRain` makes it; by itself each word is a card.
-    static let rain = LanguageActivity(id: "rain", name: "Word rain", called: ["rain", "falling words", "word game"], family: "words", takes: [.word], side: .meaning, depth: 0, needs: [[.words]], seconds: 5, least: 60, guess: 0.25, isExtra: true,
-        line: { _ in "A minute of word rain" }, task: { item, s in
+    static let rain = LanguageActivity(id: "rain", name: "Falling words", called: ["rain", "word rain", "word game"], family: "words", takes: [.word], side: .meaning, depth: 0, needs: [[.words]], seconds: 5, least: 60, guess: 0.25, isExtra: true,
+        line: { _ in "A minute of falling words" }, task: { item, s in
         guard let w = s.word(item), DrillRain.fits(w, s) else { return nil }
         var dice = DrillDice("rain" + item.id + "\(s.learner.mark(item)?.asked ?? 0)")
         let wrong = DrillMeanings.wrong(w, s, 3, not: [], &dice), right = DrillPieces.short(w.meaning)

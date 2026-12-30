@@ -73,9 +73,9 @@ struct PictureViewer: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if let a = picture {
-                        Button("Edit") { dismiss(); router.edit(a) }
+                        Button("Change") { dismiss(); router.edit(a) }
                         ShareLink(item: AttachmentStore.url(a))
-                        if hasHinge { Button { opposite = a } label: { Image(systemName: "person.wave.2") }.accessibilityLabel("Back screen") }
+                        if hasHinge { Button { opposite = a } label: { Image(systemName: "person.wave.2") }.accessibilityLabel("Show on the back") }
                         Button { PictureFiles.saveToPhotos(a); saved = a.id } label: {
                             Image(systemName: saved == a.id ? "checkmark" : "square.and.arrow.down")
                         }
