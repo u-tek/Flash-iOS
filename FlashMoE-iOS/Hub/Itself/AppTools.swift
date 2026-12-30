@@ -47,7 +47,7 @@ enum AppTools {
     static func word(_ v: JSONValue) -> String { v.stringValue ?? v.boolValue.map { $0 ? "on" : "off" } ?? v.jsonString }
 
     /// The ids of the app's places, with the name the user sees where that's another.
-    static let places = AppPlace.allCases.map { p in p.was == nil ? p.rawValue : "\(p.rawValue), called \(p.name)" }.joined(separator: "; ")
+    static let places = AppPlace.allCases.map { p in p.name.lowercased() == p.rawValue ? p.rawValue : "\(p.rawValue), called \(p.name)" }.joined(separator: "; ")
 
     static let words: JSONValue = ["type": "string"]
     static func takes(_ p: [String: JSONValue], _ required: [String]) -> JSONValue {
@@ -94,7 +94,7 @@ struct AppFindTool: AgentTool {
             return s
         }
         let l = q.lowercased()
-        out += AppPlace.allCases.filter { p in [p.name, p.was ?? p.name].contains { l.contains($0.lowercased()) } }.map { "place: \($0.rawValue)" }
+        out += AppPlace.allCases.filter { l.contains($0.name.lowercased()) || l.contains($0.rawValue) }.map { "place: \($0.rawValue)" }
         out += ProfileShelf.shared.all.filter { $0.name.localizedCaseInsensitiveContains(q) || l.contains("profile") }.map { "profile: \($0.name)\($0.id == ProfileShelf.shared.active ? " (on)" : "")" }
         return ToolOutput(out.isEmpty ? "Nothing in the app is called that. Places: \(AppTools.places)." : out.joined(separator: "\n"))
     }
