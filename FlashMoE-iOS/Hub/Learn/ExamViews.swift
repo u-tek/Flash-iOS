@@ -1,5 +1,5 @@
 /*
- * ExamViews.swift — the exam for models. ExamView: which model takes it, next to which one, and
+ * ExamViews.swift — testing a new model. ExamView: which model takes it, next to which one, and
  * the questions, to look through and change. ExamRoundView: two answers side by side without
  * saying whose is whose, one question after another; it can be left and gone on with, and who
  * won is only said at the end. The asking is ExamStore.swift.
@@ -34,7 +34,7 @@ struct ExamView: View {
             .confirmationDialog(store.plan?.text ?? "", isPresented: isSure, titleVisibility: .visible, presenting: sure) { when in
                 Button("Start") { store.begin(now: when == .now) }
             }
-            .confirmationDialog("Delete this exam?", isPresented: isDeleting, titleVisibility: .visible, presenting: deleting) { id in
+            .confirmationDialog("Delete this test?", isPresented: isDeleting, titleVisibility: .visible, presenting: deleting) { id in
                 Button("Delete", role: .destructive) { withAnimation(Theme.Motion.pane) { store.delete(id) } }
             }
     }
@@ -49,7 +49,7 @@ struct ExamView: View {
     }
 
     private var page: some View {
-        SettingsPage(title: SettingsDesk.name("model.exam")) {
+        SettingsPage(title: AppPlace.exam.name) {
             if !store.book.rounds.isEmpty { rounds }
             models
             questions
@@ -67,13 +67,18 @@ struct ExamView: View {
     // MARK: the exams
 
     private var rounds: some View {
-        RowGroup(title: "Exams") {
+        RowGroup(title: "Tests") {
             ForEach(store.book.rounds) { r in
-                GoRow(title: r.newName, value: r.line) { router.push(.examRound(r.id)) }
-                    .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { deleting = r.id } }
+                HStack(spacing: 0) {
+                    GoRow(title: r.newName, value: r.line) { router.push(.examRound(r.id)) }
+                    MoreMenu(of: r.newName) { drop(r) }.padding(.trailing, Theme.Space.xs)
+                }
+                .contextMenu { drop(r) }
             }
         }
     }
+
+    private func drop(_ r: ExamRound) -> some View { Button("Delete", systemImage: "trash", role: .destructive) { deleting = r.id } }
 
     // MARK: a new one
 
@@ -213,10 +218,10 @@ struct ExamRoundView: View {
         page
             .softTop()
             .screenBackground()
-            .navigationTitle(SettingsDesk.name("model.exam"))
+            .navigationTitle(AppPlace.exam.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { if round != nil { ToolbarItem(placement: .topBarTrailing) { menu } } }
-            .confirmationDialog("Delete this exam?", isPresented: $deleting, titleVisibility: .visible) {
+            .confirmationDialog("Delete this test?", isPresented: $deleting, titleVisibility: .visible) {
                 Button("Delete", role: .destructive, action: delete)
             }
             .confirmationDialog(round.flatMap { store.plan($0) }?.text ?? "", isPresented: $sure, titleVisibility: .visible) {
@@ -229,7 +234,7 @@ struct ExamRoundView: View {
         if let r = round {
             if r.isDone { over(r) } else if let i = r.next { judging(r, r.pairs[i]) } else { waiting(r) }
         } else {
-            NothingYet("This exam was deleted")
+            NothingYet("This test was deleted")
         }
     }
 
@@ -239,15 +244,14 @@ struct ExamRoundView: View {
     }
 
     private var menu: some View {
-        Menu {
+        MoreMenu(ground: .bar) {
             if let last, round?.isDone == false { Button("Take back", systemImage: "arrow.uturn.backward") { back(last) } }
             if let r = round, !r.isAnswered, !isAnswering, r.judged > 0 {
                 Button("Leave out the rest", systemImage: "forward.end") { withAnimation(Theme.Motion.page) { store.leaveOut(id) } }
             }
             if let r = round, r.isDone, let ref = ExamStore.ref(r.new) { Button("Again", systemImage: "arrow.clockwise") { store.examine(ref) } }
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
-        } label: { Image(systemName: "ellipsis") }
-        .accessibilityLabel("More")
+        }
     }
 
     // MARK: being answered
