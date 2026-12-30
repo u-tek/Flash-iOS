@@ -7,6 +7,9 @@ public enum GoneModels {
     public static let ids: Set<String> = ["qwen3.5-35b-a3b-q4", "qwen3.5-35b-a3b-tiered",
                                           "hf-alexintosh--Qwen3.5-35B-A3B-Q4-FlashMoE", "hf-alexintosh--Qwen3.5-35B-A3B-Q4-Tiered-FlashMoE"]
 
+    /// A download of a model the app has no use for any more: one of theirs, or a Stable Diffusion one ("sd-xl-base-ios").
+    public static func isGone(download id: String) -> Bool { ids.contains(id) || id.hasPrefix("sd-") }
+
     /// Whether a folder is one of theirs, or a part of one: by its name, or, copied here by hand,
     /// by experts next to a config.json that isn't Qwen4's.
     public static func isLeft(folder: String, hasExperts: Bool, config: Data?) -> Bool {

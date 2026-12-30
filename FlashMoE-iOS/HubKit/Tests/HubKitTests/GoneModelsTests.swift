@@ -12,6 +12,13 @@ final class GoneModelsTests: XCTestCase {
         XCTAssertTrue(isLeft("hf-alexintosh--Qwen3.5-35B-A3B-Q4-Tiered-FlashMoE", nil))
     }
 
+    func testDownloadsThatWereBegunForThem() {
+        for id in ["qwen3.5-35b-a3b-tiered", "sd-rev-animated-6bit", "sd-hf-apple--coreml"] { XCTAssertTrue(GoneModels.isGone(download: id), id) }
+        for id in ["qwen4-35b-a3b-q4", "comfy-zimage-turbo", "lora-sd-style", "hf-unsloth--Qwen3.5-35B-A3B-GGUF--Q4_K_M"] {
+            XCTAssertFalse(GoneModels.isGone(download: id), id)
+        }
+    }
+
     func testKnowsThemByWhatIsInTheFolder() {
         XCTAssertTrue(isLeft("My Qwen", #"{"text_config": {"num_hidden_layers": 40}}"#))
         XCTAssertTrue(isLeft("My Qwen", #"{"num_hidden_layers": 40, "hc_count": 1}"#))

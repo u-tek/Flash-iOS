@@ -178,7 +178,8 @@ final class DownloadManager: NSObject, @unchecked Sendable {
     /// Starts the next queued download once the current one has finished or failed.
     func pumpQueue() {
         if queue.isEmpty, let d = try? Data(contentsOf: queueFile), let q = try? JSONDecoder().decode([CatalogEntry].self, from: d) {
-            queue = q.filter { !GoneModels.ids.contains($0.id) }
+            queue = q.filter { !GoneModels.isGone(download: $0.id) }
+            if queue.count < q.count { saveQueue() }
         }
         guard queuePump == nil, !queue.isEmpty else { return }
         queuePump = Task { @MainActor [weak self] in
@@ -552,7 +553,7 @@ final class DownloadManager: NSObject, @unchecked Sendable {
               let state = try? JSONDecoder().decode(DownloadState.self, from: data) else {
             return
         }
-        if GoneModels.ids.contains(state.catalogId) {   // begun by an older version: its folder is listed, to be deleted
+        if GoneModels.isGone(download: state.catalogId) {   // begun by an older version: its folder is listed, to be deleted
             storeResumeData(nil)
             return clearPersistedState()
         }

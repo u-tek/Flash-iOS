@@ -51,11 +51,7 @@ enum DiffusionCatalog {
     }
 
     @MainActor
-    static func delete(_ old: Old) {
-        let downloads = DownloadManager.shared
-        downloads.unqueue(old.id)
-        if downloads.activeDownload?.catalogId == old.id { downloads.cancelDownload() } else { downloads.deleteModel(catalogId: old.id) }
-    }
+    static func delete(_ old: Old) { DownloadManager.shared.deleteModel(catalogId: old.id) }
 }
 
 struct DiffusionError: LocalizedError {
