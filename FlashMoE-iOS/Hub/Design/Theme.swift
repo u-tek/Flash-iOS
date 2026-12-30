@@ -201,8 +201,6 @@ enum Theme {
         static var tile: CGFloat { 22 * Skin.shared.corners }
         static var control: CGFloat { 12 * Skin.shared.corners }
         static var small: CGFloat { 8 * Skin.shared.corners }
-        /// the Home menu's glass pane
-        static var panel: CGFloat { 34 * Skin.shared.corners }
         /// small glass panes
         static var pane: CGFloat { 30 * Skin.shared.corners }
         /// a picture on the Create page
