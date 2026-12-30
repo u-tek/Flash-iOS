@@ -275,7 +275,8 @@ private struct ModelTests: View {
                     if let url = URL(string: t.page) {
                         Link(destination: url) {
                             Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
-                                .frame(width: Theme.Size.iconButton, height: 30).contentShape(Rectangle())
+                                .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+                                .padding(.vertical, -Theme.Space.m)
                         }
                         .accessibilityLabel("Source")
                     }
@@ -372,7 +373,7 @@ private struct ModelSizes: View {
             Spacer(minLength: 0)
             if isHere {
                 Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.Palette.text)
-                    .frame(width: Theme.Size.iconButton).accessibilityLabel("On this phone")
+                    .frame(width: Theme.Size.iconButton).accessibilityLabel("On this iPhone")
             } else if coming == nil, fit.runs {
                 Button { Feel.send(); problem = shelf.get(v.entry) } label: {
                     Image(systemName: "arrow.down.to.line").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.Palette.text)

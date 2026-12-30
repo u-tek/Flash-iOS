@@ -1,5 +1,5 @@
 /*
- * ModelsPage.swift — every model in one list: on this phone, recommended, popular, and what a
+ * ModelsPage.swift — every model in one list: on this iPhone, recommended, popular, and what a
  * search finds on Hugging Face, with how fast each writes here (or on your PC). A row unfolds
  * to the rest of it. Under them the PC, the accounts and the settings about models. As a sheet
  * (`ModelsSheet`) it's also where a chat's model is picked. What's in the lists is
@@ -37,7 +37,7 @@ struct ModelsPage: View {
     @Environment(ProviderStore.self) private var providers
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isModelsSheet) private var isSheet
-    /// picked for a sealed chat
+    /// picked for a private chat
     @Environment(\.isSealed) private var isSealed
     @State private var query = ""
     @FocusState private var typing: Bool
@@ -194,7 +194,7 @@ struct ModelsPage: View {
         let all = sorted(shelf.here, f)
         return Group {
             if !all.isEmpty || words.isEmpty {
-                RowGroup(title: "On this phone") {
+                RowGroup(title: "On this iPhone") {
                     ForEach(all) { row($0, f) }
                     if words.isEmpty { StorageLine(models: shelf.here.compactMap { m in m.folder.map { (id: m.id, bytes: $0.sizeBytes) } }, free: shelf.device.freeDiskBytes) }
                 }
@@ -258,7 +258,7 @@ struct ModelsPage: View {
     private func lanes(_ m: ModelItem, _ f: Facts) -> [(name: String, speed: String)] {
         guard let there = speedThere(m, f), let name = pc.pc?.name else { return [] }
         var all: [(name: String, speed: String)] = []
-        if let here = m.listing.speed { all.append((name: "On this phone", speed: "\(m.fit?.measured == true ? "" : "~")\(ModelFit.formatSpeed(here)) tok/s")) }
+        if let here = m.listing.speed { all.append((name: "On this iPhone", speed: "\(m.fit?.measured == true ? "" : "~")\(ModelFit.formatSpeed(here)) tok/s")) }
         all.append((name: name, speed: "~\(ModelFit.formatSpeed(there)) tok/s"))
         return all
     }
@@ -321,12 +321,17 @@ struct ModelsPage: View {
     private func cloudRow(_ r: ModelRef, _ name: String, _ detail: String?) -> some View {
         let on = current.map { $0 == r || pc.runs($0) && pc.runs(r) } ?? false, exam = ExamStore.shared.round(of: r)
         let line = [exam?.resultWithSpeed.map { "Won \($0)" }, detail].compactMap { $0 }.joined(separator: ", ")
-        return PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
-            .padding(.vertical, Theme.Space.xs)
-            .contextMenu {
-                Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
-                Button(exam == nil ? "Examine" : SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
-            }
+        return HStack(spacing: 0) {
+            PickRow(title: name, detail: line.isEmpty ? nil : line, isOn: on) { pick(r) }
+            MoreMenu(of: name) { menu(r) }.padding(.trailing, Theme.Space.s)
+        }
+        .padding(.vertical, Theme.Space.xs)
+        .contextMenu { menu(r) }
+    }
+
+    @ViewBuilder private func menu(_ r: ModelRef) -> some View {
+        Button("Use for new chats", systemImage: providers.defaultModel == r ? "checkmark" : "pin") { providers.defaultModel = r }
+        Button(SettingsDesk.name("model.exam"), systemImage: "checklist") { dismiss(); ExamStore.shared.open(r) }
     }
 
     /// Starred ones and the one in use first.
