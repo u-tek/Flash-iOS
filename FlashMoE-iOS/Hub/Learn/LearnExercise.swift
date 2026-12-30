@@ -129,13 +129,14 @@ enum LearnExercises {
     /// Where nobody has opened the language's data yet.
     static func name(_ id: String) -> String? {
         (LanguageActivity.all + own + [.rain, .mine]).first { $0.id == id }?.name
-            ?? ["ear": "Ear for tones", "missingpiece": "The missing piece", "aboutwhat": "What it’s about", "soundandmeaning": "Sound and meaning", "putin": "Put it in", "onetoomany": "One too many", "build": "Build it"][id]
+            ?? ["ear": "Hear the tones", "lesson": "Audio lesson", "apart": "Character parts", "missingpiece": "Missing part", "aboutwhat": "Meaning of a part", "soundandmeaning": "Sound and meaning",
+                "putin": "Fill the gap", "onetoomany": "Extra word", "build": "Build a sentence"][id]
     }
 }
 
 // MARK: - words, one after another
 
-/// Meeting words, recognising them, remembering them, hearing and saying them: one word at a time.
+/// Meeting words, picking what they mean, remembering them, hearing and saying them: one word at a time.
 @MainActor @Observable
 final class LearnCards: LearnExercise {
     enum Step: Equatable {

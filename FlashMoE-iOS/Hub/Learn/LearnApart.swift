@@ -77,7 +77,7 @@ final class LearnApart: LearnExercise {
         picked = nil; touched = false; since = Date()
         let t = tasks[i], tell = LearnPart("Tell me", .act("tell"))
         switch t.activity {
-        case "missingpiece": desk.say([LearnPart("Which piece is missing? "), tell])
+        case "missingpiece": desk.say([LearnPart("Which part is missing? "), tell])
         case "aboutwhat": desk.say([LearnPart("Which has to do with \(t.ask)? "), tell])
         case "soundandmeaning":
             let two = t.ask.components(separatedBy: " + ")
@@ -493,7 +493,7 @@ private struct LearnApartBoard: View {
         }
         .frame(width: side, height: side)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isThere ? m.apart.text : "\(m.sides[1 - i].pieces.map(\.text).joined()) and a missing piece")
+        .accessibilityLabel(isThere ? m.apart.text : "\(m.sides[1 - i].pieces.map(\.text).joined()) and a missing part")
     }
 }
 

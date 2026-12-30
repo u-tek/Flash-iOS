@@ -374,8 +374,8 @@ struct DrillTopic: Hashable, Sendable {
 
 public extension LanguageActivity {
     static func missingPiece(_ p: DrillPieces) -> LanguageActivity {
-        LanguageActivity(id: "missingpiece", name: "The missing piece", called: ["missing piece", "missing part", "pieces", "parts", "character parts", "radicals"], family: "characters", takes: [.character], side: .writing, depth: 0,
-            needs: [[.characters], [.words]], seconds: 8, guess: 0.25, isExtra: true, line: { "Find the missing piece of \(count($0.items))" }, task: { item, s in
+        LanguageActivity(id: "missingpiece", name: "Missing part", called: ["missing piece", "pieces", "parts", "radicals"], family: "characters", takes: [.character], side: .writing, depth: 0,
+            needs: [[.characters], [.words]], seconds: 8, guess: 0.25, isExtra: true, line: { "Find the missing part of \(count($0.items))" }, task: { item, s in
             p.missing(item.text, s).map { m in
                 let stays = m.character.pieces[1 - m.missing].text
                 return LanguageTask("missingpiece", item, .writing, ask: "\(m.character.reading), \(m.character.meaning): \(m.missing == 0 ? "? + \(stays)" : "\(stays) + ?")", answer: m.choices[m.right], choices: m.choices)
@@ -383,8 +383,8 @@ public extension LanguageActivity {
         })
     }
     static func aboutWhat(_ p: DrillPieces) -> LanguageActivity {
-        LanguageActivity(id: "aboutwhat", name: "What it's about", called: ["meaning pieces", "what is it about"], family: "characters", takes: [.character], side: .meaning, depth: 0,
-            needs: [[.characters], [.words]], seconds: 7, guess: 0.25, isExtra: true, line: { "Tell what \(count($0.items)) \($0.items.count == 1 ? "is" : "are") about" }, task: { p.aboutWhat($0.text, $1) })
+        LanguageActivity(id: "aboutwhat", name: "Meaning of a part", called: ["what it's about", "meaning pieces", "what is it about"], family: "characters", takes: [.character], side: .meaning, depth: 0,
+            needs: [[.characters], [.words]], seconds: 7, guess: 0.25, isExtra: true, line: { "Find \(count($0.items)) by the meaning of a part" }, task: { p.aboutWhat($0.text, $1) })
     }
     static func soundAndMeaning(_ p: DrillPieces) -> LanguageActivity {
         LanguageActivity(id: "soundandmeaning", name: "Sound and meaning", called: ["sound and meaning", "sound pieces"], family: "characters", takes: [.character], side: .meaning, depth: 1,

@@ -188,7 +188,7 @@ public struct LanguageStudy: Sendable {
         return activities.first { $0.id == n } ?? activities.first { $0.name.lowercased() == n || $0.called.contains(n) || $0.family == n }
     }
 
-    /// "Recall 8 words"
+    /// "8 words from memory"
     public func line(_ step: LanguageStep) -> String { activity(step.activity)?.line(step) ?? step.activity }
 
     /// An activity with words somebody chose. Of those only what can be asked this way; nil: it can't be done here, or with none of them.

@@ -1,5 +1,5 @@
 /*
- * LearnByEar.swift — ear for tones on the Learn page: she says a word, and its tone is one of the curves on the board, on the
+ * LearnByEar.swift — hearing the tones on the Learn page: she says a word, and its tone is one of the curves on the board, on the
  * open phone one on each side of the fold. Whichever is tapped, both come together, she draws the right one and rings its
  * word. Each word can be heard again beside the other. What's asked, and with which curves, comes from what this learner mixes up
  * (HubKit's DrillEar).

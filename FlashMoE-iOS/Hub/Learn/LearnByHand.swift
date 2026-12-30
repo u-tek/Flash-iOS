@@ -22,10 +22,10 @@ final class LearnByHand: LearnExercise {
     private(set) var step = Step.asking
     /// What came of it. Nil while it's asked, and where it may be said like that.
     private(set) var how: LanguageResult.How?
-    /// Put it in: where the word stands now. One too many: the word that was tapped. Build it: the tiles that are up, in order.
+    /// Fill the gap: where the word stands now. Extra word: the one that was tapped. Build a sentence: the tiles that are up, in order.
     private(set) var put: Int?
     private(set) var up: [Int] = []
-    /// One too many: it's gone.
+    /// Extra word: it's gone.
     private(set) var isOut = false
     private(set) var repair: LanguageRepair?
     @ObservationIgnored private var said = ""
@@ -83,7 +83,7 @@ final class LearnByHand: LearnExercise {
         let tell = LearnPart("Tell me", .act("tell"))
         switch asked[i].kind {
         case .gap(let g): desk.say([LearnPart("Where does \(g.word) go? "), tell])
-        case .extra: desk.say([LearnPart("One word too many. "), tell])
+        case .extra: desk.say([LearnPart("Which word is extra? "), tell])
         case .order(let o): desk.say([LearnPart(o.sentence.meaning + (o.sentence.meaning.last.map { ".!?".contains($0) } ?? true ? " " : ". ")), tell])
         case .mine: desk.say([LearnPart("You once wrote this. Right or wrong?")])
         }
@@ -103,7 +103,7 @@ final class LearnByHand: LearnExercise {
     private func tells(_ text: String) { desk.say([LearnPart(text)] + (rule == nil ? [] : [LearnPart(" "), LearnPart("Why?", .act("why"))])) }
     private var seconds: Double { Date().timeIntervalSince(since) }
 
-    /// Put it in. Nil: they'd like to be told.
+    /// Fill the gap. Nil: they'd like to be told.
     func place(_ i: Int?) {
         guard step == .asking, case .gap(let g)? = ask?.kind else { return }
         let isRight = i.map(g.isRight) ?? false, home = g.places.first ?? 0
@@ -124,7 +124,7 @@ final class LearnByHand: LearnExercise {
         }
     }
 
-    /// One too many.
+    /// Extra word.
     func strike(_ i: Int?) {
         guard step == .asking, case .extra(let e)? = ask?.kind else { return }
         let isRight = i == e.extra
@@ -132,7 +132,7 @@ final class LearnByHand: LearnExercise {
         var r = e.result(i ?? -1, seconds: seconds)
         if i == nil { r.said = nil }
         judged(r, isRight ? .right : .wrong)
-        tells(isRight ? "Right." : "\(e.words[e.extra]) is too many.")
+        tells(isRight ? "Right." : "\(e.words[e.extra]) is the extra one.")
         desk.goes(to: .strike("word-\(e.extra)"))
         work = Task {
             try? await Task.sleep(for: .milliseconds(1300))
@@ -141,7 +141,7 @@ final class LearnByHand: LearnExercise {
         }
     }
 
-    /// Build it: a tile goes up, or back down.
+    /// Build a sentence: a tile goes up, or back down.
     func lift(_ i: Int) {
         guard step == .asking, case .order(let o)? = ask?.kind else { return }
         Feel.tick()
@@ -273,7 +273,7 @@ private struct LearnByHandBoard: View {
         }
     }
 
-    // MARK: put it in
+    // MARK: fill the gap
 
     private func gap(_ g: DrillGap) -> some View {
         let z = size(g.words + [g.word])
@@ -311,7 +311,7 @@ private struct LearnByHandBoard: View {
         return best
     }
 
-    // MARK: one too many
+    // MARK: extra word
 
     private func extra(_ e: DrillExtra) -> some View {
         let z = size(e.words)
@@ -338,7 +338,7 @@ private struct LearnByHandBoard: View {
         }
     }
 
-    // MARK: build it
+    // MARK: build a sentence
 
     @ViewBuilder private func order(_ o: DrillOrder) -> some View {
         if let r = it.repair { LearnFix(repair: r) } else {

@@ -523,7 +523,7 @@ final class LearnDesk {
         speak(w.text)
         if isDown { withAnimation(Theme.Motion.pane) { isDown = false } }
         offered = nil
-        let can = [("say", "say it", saying(w)), ("write", "write it", writing(w)), ("apart", "take it apart", LearnApart.step(w, s, shelf))].filter { $0.2 != nil }
+        let can = [("say", "say it", saying(w)), ("write", "write it", writing(w)), ("apart", "character parts", LearnApart.step(w, s, shelf))].filter { $0.2 != nil }
         var more: [LearnPart] = []
         for (i, c) in can.enumerated() {
             if i > 0 { more.append(LearnPart(i == can.count - 1 ? " or " : ", ")) }

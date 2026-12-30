@@ -64,8 +64,8 @@ final class LanguagePlannerTests: XCTestCase {
         XCTAssertEqual(next(study(knows(600)), .init(new: true)).step?.activity, "meet"); XCTAssertNotEqual(next(study(knows(600)), .init(new: false)).step?.activity, "meet")
         XCTAssertEqual(next(study(knows(600, due: 30)), .init(new: true)).why.words, "You asked for new words.")
         let off = LanguagePlanner.next(study(knows(600), phone: [.voice]), wish: .init(only: ["talk"]), at: on(10), calendar: cal)
-        XCTAssertNil(off.step); XCTAssertEqual(off.why.words, "Talk needs a language model.")
-        XCTAssertEqual(next(study(knows(600), phone: []), .init(only: ["say"])).why.words, "Say needs the microphone and something that writes down speech.")
+        XCTAssertNil(off.step); XCTAssertEqual(off.why.words, "“Conversation” needs a language model.")
+        XCTAssertEqual(next(study(knows(600), phone: []), .init(only: ["say"])).why.words, "“Say it” needs the microphone and something that writes down speech.")
     }
 
     func testNeverTheSameKindForLong() {
