@@ -1,8 +1,10 @@
 /*
  * ProfilesView.swift — your versions of the app, each as a small picture of Home the way it
- * looks there. A tap puts one on; the box at the bottom makes a new one from what you say.
- * A profile's own page: what it changes, what it may use, what each of its pages may see of the
- * user's own, how it was before.
+ * looks there. A tap puts one on, its "…" has the rest; the box at the bottom changes the one
+ * that's on from what you say, or makes a new one. On the open phone they're on the left half
+ * and the one that's on is large on the right.
+ * And what a profile changes, what it may use, what each of its pages may see of the user's own,
+ * how it was before.
  */
 
 import SwiftUI
@@ -14,108 +16,195 @@ struct ProfilesView: View {
     @State private var stage = AskStage.shared
     @State private var importing = false
     @Environment(AppRouter.self) private var router
-    @Environment(\.isCover) private var cover
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    private var ask: AskModel { stage.model(for: .profiles) }
+    @Environment(\.roomForSources) private var beside
+    /// The left half has them all: here is the one that's on.
+    private var isLarge: Bool { beside && router.path.first == .profiles }
 
     var body: some View {
         ScrollView {
-            let across = cover || sizeClass == .regular ? 4 : 2
-            FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: across), count: across, gap: Theme.Space.l, spacing: Theme.Space.xl) {
-                card(nil)
-                ForEach(shelf.all) { p in
-                    card(p)
+            Group {
+                if isLarge {
+                    ProfileFace(profile: shelf.current, radius: 30).aspectRatio(ProfileGrid.shape, contentMode: .fit)
+                } else {
+                    ProfileGrid(hasMenus: !beside, importing: $importing)
                 }
             }
             .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.m)
-            .animation(Theme.Motion.page, value: shelf.all.map(\.id))
         }
         .scrollIndicators(.hidden)
         .roomForAskBox()
         .screenBackground()
-        .navigationTitle("Profiles")
+        .navigationTitle(isLarge ? shelf.current?.name ?? ProfileGrid.standard : SettingEntry.Page.profiles.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { importing = true } label: { Image(systemName: "square.and.arrow.down") }.accessibilityLabel("Add one from a file")
-            }
+            if !beside { ToolbarItem(placement: .topBarTrailing) { ProfilesMenu(importing: $importing) } }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in
-            guard case .success(let u) = r else { return }
-            let open = u.startAccessingSecurityScopedResource()
-            defer { if open { u.stopAccessingSecurityScopedResource() } }
-            stage.say(shelf.take(u) == nil ? "That isn’t a profile" : "Added")
-        }
+        .besideSettings(.profiles)
         .onAppear(perform: fillAskBox)
+        .onChange(of: shelf.active) { fillAskBox() }
+        .onChange(of: beside) { fillAskBox() }
     }
 
     private func fillAskBox() {
-        ask.configure { a in
-            a.modes = [.chat]; a.mode = .chat
-            a.placeholder = "How should the app be?"
-            a.photosOnly = true
-            a.onSend = {
-                let text = a.text, atts = a.attachments
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return }
-                a.text = ""; a.attachments = []
-                stage.takeCursorOut(); stage.sent()
-                // "I wish the app was calmer" is for a profile here
-                if atts.isEmpty, AppWish.read(text) == nil, AppDesk.shared.obey(text) != nil { return }
-                ProfileChat.begin(text.isEmpty ? "Make the app look like this picture" : text, atts)
-            }
-            a.onVoice = {
-                stage.takeCursorOut()
-                let id = shelf.create()
-                VoiceStage.shared.start(ProfileChat.chat(id))
-            }
-            a.canTalk = { !HubServices.shared.runner.isRunning }
-            a.chips = { typing in typing ? [] : Self.ideas.map { i in AskChip(title: i.title) { ProfileChat.begin(i.says) } } }
+        let on = shelf.active, isLarge = isLarge, hasIdeas = isLarge || !beside
+        stage.model(for: .profiles).takesWishes(for: on) {
+            guard let on else { return hasIdeas ? Self.ideas.map { i in AskChip(title: i.title) { ProfileChat.begin(i.says) } } : [] }
+            guard isLarge else { return [] }
+            let undo = shelf.canGoBack(on) ? [AskChip(title: "Undo last change") { shelf.undo(on) }] : []
+            return undo + [AskChip(title: "What it changes") { router.push(.profile(on)) }]
         }
     }
 
     /// A tap makes one of these.
-    static let ideas: [(title: String, says: String)] = [
+    private static let ideas: [(title: String, says: String)] = [
+        ("Only the basics", "Strip the app down to the least: no tiles, no greeting, only the ask box and a clock on Home, and hide the places I use least: Companions, Browser and Routines (tonight)."),
+        ("Habit page", "Add a page where I tick off habits each day and see my streaks, put it on Home as a card and among the places."),
+        ("My week", "Make a page with my week: what’s on in my calendar, my open reminders and my mood from the journal. Put it on Home as a card and among the places."),
         ("Warm paper", "Make the app feel like a warm paper notebook: cream pages, brown ink, a serif, soft corners."),
         ("Green terminal", "Make the app look like an old green terminal: black, monospaced, square corners, scan lines, no animations."),
-        ("Only what I need", "Strip the app down to the least: no tiles, no greeting, only the ask box and a clock on Home, and hide the places I use least: Companions, Tonight and Browser."),
-        ("A habit page", "Add a page where I tick off habits each day and see my streaks, put it on Home as a card and among the places."),
-        ("My week", "Make a page with my week: what’s on in my calendar, my open reminders and my mood from the journal. Put it on Home as a card and among the places."),
         ("For studying", "Make a study version of the app: calm colours, a focus timer page on Home, short clear answers, and a button under answers that quizzes me on it."),
     ]
+}
+
+/// What the box makes of what's said: a change to this profile, or with none a new one.
+private extension AskModel {
+    func takesWishes(for id: UUID?, chips: @escaping () -> [AskChip] = { [] }) {
+        configure { a in
+            a.modes = [.chat]; a.mode = .chat
+            a.placeholder = id == nil ? "How should the app be?" : "What should change?"
+            a.photosOnly = true
+            a.onSend = {
+                let text = a.text, atts = a.attachments, stage = AskStage.shared
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return }
+                a.text = ""; a.attachments = []
+                stage.takeCursorOut(); stage.sent()
+                // "I wish the app was calmer" is for a profile here
+                if id == nil, atts.isEmpty, AppWish.read(text) == nil, AppDesk.shared.obey(text) != nil { return }
+                ProfileChat.begin(text.isEmpty ? "Make the app look like this picture" : text, atts, for: id)
+            }
+            a.onVoice = {
+                AskStage.shared.takeCursorOut()
+                let p = id ?? ProfileShelf.shared.create()
+                ProfileShelf.shared.wear(p)
+                VoiceStage.shared.start(ProfileChat.chat(p))
+            }
+            a.canTalk = { !HubServices.shared.runner.isRunning }
+            a.chips = { typing in typing ? [] : chips() }
+        }
+    }
+}
+
+/// What can be done with all of them.
+struct ProfilesMenu: View {
+    @Binding var importing: Bool
+    @Environment(AppRouter.self) private var router
+    @Environment(\.roomForSources) private var beside
+
+    var body: some View {
+        MoreMenu(ground: beside ? .none : .bar) {
+            Button("Add from a file", systemImage: "square.and.arrow.down") { importing = true }
+            Button(SettingsDesk.name("app.changes"), systemImage: "hammer") { router.push(.changes) }
+        }
+    }
+}
+
+/// All of them with their names, the one that's on with a tick.
+struct ProfileGrid: View {
+    /// how a picture of Home is cut
+    static let shape: CGFloat = 0.85
+    /// the app as it came
+    static let standard = "Standard"
+
+    var hasMenus = true
+    @Binding var importing: Bool
+    @State private var shelf = ProfileShelf.shared
+    @State private var renaming: AppProfile?
+    @State private var name = ""
+    @State private var deleting: AppProfile?
+    @Environment(AppRouter.self) private var router
+    @Environment(\.isCover) private var cover
+
+    var body: some View {
+        FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.l), count: 2), count: 2, gap: Theme.Space.l, spacing: Theme.Space.m) {
+            card(nil)
+            ForEach(shelf.all) { p in
+                card(p)
+            }
+        }
+        .animation(Theme.Motion.page, value: shelf.all.map(\.id))
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in
+            guard case .success(let u) = r else { return }
+            let open = u.startAccessingSecurityScopedResource()
+            defer { if open { u.stopAccessingSecurityScopedResource() } }
+            AskStage.shared.say(shelf.take(u) == nil ? "That isn’t a profile" : "Added")
+        }
+        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { p in
+            TextField("Name", text: $name)
+            Button("Save") { shelf.rename(p.id, name) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { p in
+            Button("Delete", role: .destructive) {
+                router.path.removeAll { $0 == .profile(p.id) }
+                shelf.delete(p.id)
+            }
+        } message: { _ in Text("Its pages and what they keep go too.") }
+    }
 
     /// `nil`: the app as it came.
     private func card(_ p: AppProfile?) -> some View {
-        let isOn = shelf.active == p?.id
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        return VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Button { shelf.wear(p?.id) } label: {
-                ProfileFace(profile: p, picture: p.flatMap { $0.id == shelf.active ? Skin.shared.picture : shelf.picture($0.id) })
-                    .aspectRatio(cover ? 0.9 : 0.72, contentMode: .fit)
-                    .clipShape(shape)
-                    .overlay { shape.strokeBorder(isOn ? Theme.Palette.text : Theme.Palette.hairline, lineWidth: isOn ? 2.5 : 1) }
-                    .overlay(alignment: .topTrailing) { if let p, shelf.painting.contains(p.id) { ProgressView().controlSize(.small).padding(Theme.Space.m) } }
-                    .contentShape(shape)
+        let isOn = shelf.active == p?.id, name = p?.name ?? Self.standard
+        return VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Button { wear(p) } label: {
+                ProfileFace(profile: p, radius: 26, isOn: isOn)
+                    .aspectRatio(cover ? 0.97 : Self.shape, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) { mark(p, isOn: isOn).padding(Theme.Space.m) }
             }
             .buttonStyle(.press)
-            .accessibilityLabel(p?.name ?? "Standard").accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-            Button { if let p { router.push(.profile(p.id)) } else { shelf.wear(nil) } } label: {
-                HStack(spacing: Theme.Space.xs) {
-                    Text(p?.name ?? "Standard").font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if p != nil { Image(systemName: "ellipsis").foregroundStyle(Theme.Palette.textSecondary).accessibilityHidden(true) }
-                }
-                .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
+            .accessibilityLabel(name).accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+            HStack(spacing: 0) {
+                Text(name).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1).accessibilityHidden(true)
+                Spacer(minLength: 0)
+                if hasMenus, let p { MoreMenu(of: p.name) { items(p) } }
             }
-            .buttonStyle(.press)
-            .accessibilityHint(p == nil ? "" : "Shows what it changes")
+            .padding(.leading, Theme.Space.xs).frame(minHeight: Theme.Size.iconButton)
         }
+        .contextMenu { if let p { items(p) } }
+    }
+
+    @ViewBuilder private func mark(_ p: AppProfile?, isOn: Bool) -> some View {
+        if let p, shelf.painting.contains(p.id) {
+            ProgressView().controlSize(.small)
+        } else if isOn {
+            Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.onProminent)
+                .frame(width: 28, height: 28).background(Theme.Palette.prominent, in: Circle())
+        }
+    }
+
+    /// Beside the list, the right half is for the one that's on.
+    private func wear(_ p: AppProfile?) {
+        shelf.wear(p?.id)
+        if router.path.first == .profiles, router.path.count > 1 { router.open(.profiles) }
+    }
+
+    @ViewBuilder private func items(_ p: AppProfile) -> some View {
+        Button("Change", systemImage: "wand.and.stars") { ProfileChat.open(p.id) }
+        Button("What it changes", systemImage: "list.bullet") { router.push(.profile(p.id)) }
+        if shelf.canGoBack(p.id) { Button("Undo last change", systemImage: "arrow.uturn.backward") { shelf.undo(p.id) } }
+        Divider()
+        Button("Duplicate", systemImage: "plus.square.on.square") { shelf.copy(p.id) }
+        ShareLink(item: ProfileExport(profile: p), preview: SharePreview(p.name)) { Label("Share", systemImage: "square.and.arrow.up") }
+        Button("Rename", systemImage: "pencil") { name = p.name; renaming = p }
+        Divider()
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = p }
     }
 }
 
 /// Home, small, the way it looks with a profile: its page, its type, its corners, its light.
 struct ProfileFace: View {
     let profile: AppProfile?
-    var picture: UIImage?
+    let radius: CGFloat
+    var isOn = false
     /// for a profile's own mode, light or dark
     private var scheme: ColorScheme? { profile?.settings["look.scheme"]?.stringValue == "dark" ? .dark : profile?.settings["look.scheme"]?.stringValue == "light" ? .light : nil }
     @Environment(\.colorScheme) private var now
@@ -124,7 +213,8 @@ struct ProfileFace: View {
         let look = profile?.look ?? .init(), c = Skin.paint(look)
         let text = c[.text] ?? Theme.Base.text, card = c[.surface] ?? Theme.Base.surface, main = c[.prominent] ?? Theme.Base.prominent
         let glow = Skin.glow(look.glow) ?? Appearance.shared.glowColour.glow
-        let r = 9 * CGFloat(look.corners), blocks = profile?.home.show
+        let r = 9 * CGFloat(look.corners), blocks = profile?.home.show, shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let picture = profile.flatMap { $0.id == ProfileShelf.shared.active ? Skin.shared.picture : ProfileShelf.shared.picture($0.id) }
         GeometryReader { g in
             let w = g.size.width, u = w / 160   // everything is drawn for 160 points across
             ZStack(alignment: .bottom) {
@@ -159,6 +249,9 @@ struct ProfileFace: View {
             .frame(width: w, height: g.size.height)
         }
         .environment(\.colorScheme, scheme ?? now)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(isOn ? Theme.Palette.text : Theme.Palette.hairline, lineWidth: isOn ? 2.5 : 1) }
+        .contentShape(shape)
         .accessibilityHidden(true)
     }
 
@@ -194,15 +287,11 @@ enum HomeWords {
 
 // MARK: - one of them
 
+/// What it changes, and how it was before each change.
 struct ProfilePage: View {
     let id: UUID
     @State private var shelf = ProfileShelf.shared
-    @State private var stage = AskStage.shared
     @State private var desk = ChangeDesk.shared
-    @State private var deleting = false
-    @State private var showsEarlier = false
-    @Environment(AppRouter.self) private var router
-    private var ask: AskModel { stage.model(for: .profile(id)) }
 
     var body: some View {
         Group {
@@ -210,34 +299,17 @@ struct ProfilePage: View {
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear(perform: fillAskBox)
+        .onAppear { AskStage.shared.model(for: .profile(id)).takesWishes(for: id) }
     }
 
     private func content(_ p: AppProfile) -> some View {
         SettingsPage(title: p.name) {
-            HStack(alignment: .top, spacing: Theme.Space.xl) {
-                ProfileFace(profile: p, picture: shelf.picture(id)).frame(width: 128, height: 178)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.Palette.hairline) }
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if let a = p.about { Text(a).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary) }
-                    Button(shelf.active == id ? "Turn off" : "Use") { shelf.wear(shelf.active == id ? nil : id) }
-                        .buttonStyle(PillButtonStyle(main: shelf.active != id))
-                    Button("Change") { ProfileChat.open(id) }.buttonStyle(PillButtonStyle())
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, Theme.Space.s)
+            if let a = p.about { Text(a).font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary).padding(.horizontal, Theme.Space.s) }
             let lines = ProfileGuide.lines(p)
             if !lines.isEmpty {
                 RowGroup(title: "What it changes") {
                     ForEach(lines, id: \.part) { l in
-                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Text(l.part.capitalized).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                            Text(l.text.prefix(1).uppercased() + l.text.dropFirst()).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(4)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+                        twoLines(l.part.capitalized, l.text.prefix(1).uppercased() + l.text.dropFirst())
                     }
                 }
             }
@@ -260,22 +332,33 @@ struct ProfilePage: View {
                 }
                 .task { await desk.look() }
             }
-            let had = shelf.earlier(id)
-            RowGroup {
-                TypedRow(title: "Name", value: p.name) { shelf.rename(id, $0) }
-                if !had.isEmpty {
-                    ActRow(title: "Take back the last change", symbol: "arrow.uturn.backward") { if shelf.goBack(id) { stage.say("Back") } }
-                    GoRow(title: "Earlier", value: "\(had.count)") { showsEarlier = true }
+            earlier
+        }
+    }
+
+    /// A tap goes back there, and that can be taken back too.
+    @ViewBuilder private var earlier: some View {
+        let had = shelf.earlier(id)
+        if !had.isEmpty {
+            RowGroup(title: "Earlier") {
+                ForEach(had) { e in
+                    Button { shelf.undo(id, to: e.id) } label: {
+                        twoLines("Before “\(e.note.isEmpty ? "a change" : e.note)”", e.at.formatted(.relative(presentation: .named)))
+                    }
+                    .buttonStyle(RowStyle())
                 }
-                ActRow(title: "Duplicate") { if shelf.copy(id) != nil { stage.say("Duplicated") } }
-                if let f = shelf.file(id) { ShareLink(item: f) { RowLine(title: "Share") {} }.buttonStyle(RowStyle()) }
-                ActRow(title: "Delete", danger: true) { deleting = true }
             }
         }
-        .confirmationDialog("Delete \(p.name)?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if !router.path.isEmpty { router.path.removeLast() }; shelf.delete(id) }
-        } message: { Text("Its pages and what they keep go too.") }
-        .sheet(isPresented: $showsEarlier) { EarlierSheet(id: id) }
+    }
+
+    private func twoLines(_ first: String, _ second: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(first).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2)
+            Text(second).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(4)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
     }
 
     /// What of the user's own a page, tool or button of it may have, each with its switch.
@@ -284,52 +367,6 @@ struct ProfilePage: View {
             ForEach(u.kinds, id: \.self) { k in
                 ToggleRow(title: k.name, isOn: Binding(get: { shelf.isAllowed(k.rawValue, id, who: u.id) }, set: { shelf.flip(k, id, who: u.id, $0) }))
             }
-        }
-    }
-
-    private func fillAskBox() {
-        ask.configure { a in
-            a.modes = [.chat]; a.mode = .chat
-            a.placeholder = "Change anything"
-            a.photosOnly = true
-            a.onSend = {
-                let text = a.text, atts = a.attachments
-                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return }
-                a.text = ""; a.attachments = []
-                stage.takeCursorOut(); stage.sent()
-                ProfileChat.begin(text, atts, for: id)
-            }
-            a.onVoice = { stage.takeCursorOut(); shelf.wear(id); VoiceStage.shared.start(ProfileChat.chat(id)) }
-            a.canTalk = { !HubServices.shared.runner.isRunning }
-        }
-    }
-}
-
-/// How it was before each change: a tap goes back there, and that can be taken back too.
-private struct EarlierSheet: View {
-    let id: UUID
-    @State private var shelf = ProfileShelf.shared
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            SettingsPage(title: "Earlier") {
-                RowGroup {
-                    ForEach(shelf.earlier(id)) { e in
-                        Button { shelf.goBack(id, to: e.id); dismiss() } label: {
-                            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                Text("Before “\(e.note.isEmpty ? "a change" : e.note)”").font(Theme.Typography.body).foregroundStyle(Theme.Palette.text).lineLimit(2)
-                                Text(e.at.formatted(.relative(presentation: .named))).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
-                        }
-                        .buttonStyle(RowStyle())
-                    }
-                }
-            }
-            .screenBackground()
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
         }
     }
 }
@@ -352,9 +389,7 @@ struct ProfileEditView: View {
             if isLatest, let p, !wasUndone {
                 HStack(alignment: .top, spacing: Theme.Space.l) {
                     Button { router.push(.profile(p.id)) } label: {
-                        ProfileFace(profile: p, picture: shelf.picture(p.id)).frame(width: 108, height: 150)
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.Palette.hairline) }
+                        ProfileFace(profile: p, radius: 20).frame(width: 108, height: 150)
                     }
                     .buttonStyle(.press).accessibilityLabel(p.name)
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -363,7 +398,7 @@ struct ProfileEditView: View {
                         }
                         if shelf.active != p.id { Button("Use") { shelf.wear(p.id) }.buttonStyle(PillButtonStyle(main: true)) }
                         else { Button("See Home") { router.home() }.buttonStyle(PillButtonStyle()) }
-                        if !shelf.earlier(p.id).isEmpty { Button("Undo") { if shelf.goBack(p.id) { wasUndone = true } }.buttonStyle(PillButtonStyle()) }
+                        if shelf.canGoBack(p.id) { Button("Undo") { if shelf.goBack(p.id) { wasUndone = true } }.buttonStyle(PillButtonStyle()) }
                     }
                 }
             }

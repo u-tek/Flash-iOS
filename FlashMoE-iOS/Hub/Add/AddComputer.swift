@@ -72,6 +72,21 @@ final class Neighbours {
     }
 }
 
+extension SSHHost {
+    /// Whether something answers there now.
+    @MainActor func answers() async -> Bool {
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: self.port)) else { return false }
+        let c = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        defer { c.cancel() }
+        c.start(queue: .main)
+        for _ in 0..<20 where !Task.isCancelled {
+            if case .ready = c.state { return true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
+    }
+}
+
 struct AddComputer: View {
     let done: (Added) -> Void
     @State private var near = Neighbours()
@@ -238,7 +253,7 @@ struct CopyKey: View {
         } label: {
             Label(copied ? "Copied" : "Copy it", systemImage: copied ? "checkmark" : "doc.on.doc")
                 .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.m).frame(height: 38).contentShape(Rectangle())
+                .padding(.horizontal, Theme.Space.m).frame(height: Theme.Size.iconButton).contentShape(Rectangle())
         }
     }
 

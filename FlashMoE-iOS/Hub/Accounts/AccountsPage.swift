@@ -37,7 +37,7 @@ struct AccountsPage: View {
     }
 
     var body: some View {
-        SettingsPage(title: "Accounts") {
+        SettingsPage(title: SettingEntry.Page.accounts.name) {
             AddAccount(done: done).setting("account.add")
             if !mine.isEmpty { connected.transition(.opacity) }
             tiles(mine.isEmpty ? "Connect" : "Add", others.map { b in Tile(id: b.id, name: b.name, brand: b) { sheet = .service(b.id) } })
@@ -124,8 +124,8 @@ struct AccountsPage: View {
         let servers = ["lmstudio", "ollama"].compactMap(Brand.of).map { b in Tile(id: b.id, name: b.name, brand: b) { sheet = .service(b.id) } }
         return servers + [
             Tile(id: "comfyui", name: "ComfyUI", brand: Brand.of("comfyui")) { adding = .pictures },
-            Tile(id: "pc", name: pc.pc?.name ?? "Your PC", symbol: "desktopcomputer") { if pc.pc == nil { adding = .pair } else { router.push(.setting(.models)) } },
-            Tile(id: "claudecode", name: "Claude Code", brand: Brand.of("claudecode")) { router.push(.setting(.connections)) },
+            Tile(id: "pc", name: pc.pc?.name ?? "Your PC", symbol: "desktopcomputer") { if pc.pc == nil { adding = .pair } else { router.push(.setting(.computers)) } },
+            Tile(id: "claudecode", name: "Claude Code", brand: Brand.of("claudecode")) { router.push(.setting(.computers)) },
             Tile(id: "mcp", name: "MCP server", symbol: "puzzlepiece.extension") { adding = .server },
         ]
     }

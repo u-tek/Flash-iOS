@@ -215,7 +215,7 @@ struct LikeMeSheet: View {
                 }
                 .padding(Theme.Space.xl)
             }
-            .navigationTitle(SettingsDesk.name("style"))
+            .navigationTitle("Rewrite like me")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

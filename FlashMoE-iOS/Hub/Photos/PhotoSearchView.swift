@@ -10,7 +10,6 @@ struct PhotoSearchView: View {
     @State private var query = ""
     @State private var hits: [PhotoHit] = []
     @State private var showing: PhotoHit?
-    @State private var screenshotsOnly = PhotoIndexer.shared.screenshotsOnly
 
     var body: some View {
         List {
@@ -29,11 +28,6 @@ struct PhotoSearchView: View {
                         Task { await indexer.start() }
                     }
                 }
-                Toggle("Screenshots only", isOn: $screenshotsOnly)
-                    .onChange(of: screenshotsOnly) { _, v in
-                        indexer.screenshotsOnly = v
-                        Task { await indexer.refreshCounts() }
-                    }
                 if let m = indexer.message { ErrorNotice(text: m) }
             }
             if indexer.done > 0 {
@@ -53,7 +47,7 @@ struct PhotoSearchView: View {
             }
         }
         .settingsPage()
-        .navigationTitle("Photo search")
+        .navigationTitle(SettingsDesk.name("photos.search"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await indexer.refreshCounts() }
         .task(id: query) {

@@ -11,6 +11,7 @@ import HubKit
 struct SpendingView: View {
     @State private var ledger = SpendLedger.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.roomForSources) private var beside
     @State private var month = 0
     /// one account only (a tap on its ring); nil = all
     @State private var account: UUID?
@@ -53,6 +54,7 @@ struct SpendingView: View {
                 if !accounts.isEmpty { accountRows(accounts) }
                 more(list)
             }
+            .environment(\.horizontalSizeClass, beside ? UserInterfaceSizeClass.compact : sizeClass)   // half the phone: one column
             .padding(.horizontal, Theme.Space.page)
             .padding(.top, Theme.Space.m)
             .padding(.bottom, Theme.Space.xxxl)
@@ -63,7 +65,7 @@ struct SpendingView: View {
         .scrollDismissesKeyboard(.interactively)
         .modifier(RailWhenNarrow(slot: railSlot, wide: wide) { if total > 0 { rings(paid, total: total) } })
         .screenBackground()
-        .navigationTitle("Spending")
+        .navigationTitle(SettingEntry.Page.spending.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { budgetText = ledger.monthlyBudget.map { String(format: "%g", $0) } ?? "" }
         .onChange(of: month) { day = nil; if account != nil, !ledger.entries(in: SpendLedger.monthInterval(offset: month)).contains(where: { $0.providerId == account }) { account = nil } }
@@ -195,6 +197,17 @@ struct SpendingView: View {
     /// "$10" rather than "$10.00".
     private static func short(_ v: Double) -> String {
         v == v.rounded() ? "$\(Int(v))" : SpendLedger.money(v)
+    }
+}
+
+/// The rail at the screen edge on a phone; on the unfolded Duo that edge has the app's own
+/// rail, so the page lays its rings out itself.
+private struct RailWhenNarrow<R: View>: ViewModifier {
+    let slot: BezelRailSlot
+    let wide: Bool
+    @ViewBuilder let rings: () -> R
+    func body(content: Content) -> some View {
+        if wide { content } else { content.bezelRail(slot, rail: rings) }
     }
 }
 

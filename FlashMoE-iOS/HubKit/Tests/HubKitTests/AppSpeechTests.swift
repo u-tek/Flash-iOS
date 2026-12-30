@@ -53,7 +53,7 @@ final class AppSpeechTests: XCTestCase {
     func testSwitches() {
         XCTAssertEqual(one("turn off the glow"), .flip("look.glow", false))
         XCTAssertEqual(one("turn memory off"), .flip("memory", false))
-        XCTAssertEqual(one("enable work ahead"), .flip("answers.ahead", true))
+        XCTAssertEqual(one("enable start while I type"), .flip("answers.ahead", true))
         XCTAssertEqual(one("lock the journal"), .flip("journal.lock", true))
         XCTAssertEqual(one("Use my PC"), .flip("model.pc", true))
         XCTAssertEqual(one("turn off thinking"), .pick("model.thinking", "off"))

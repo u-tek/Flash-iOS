@@ -7,9 +7,11 @@
  * last: something in it may be why.
  */
 
+import CoreTransferable
 import SwiftUI
 import UIKit
 import Observation
+import UniformTypeIdentifiers
 import HubKit
 
 @MainActor
@@ -290,6 +292,11 @@ final class ProfileShelf {
         }.sorted { $0.at > $1.at }
     }
 
+    func canGoBack(_ id: UUID) -> Bool { (try? FileManager.default.contentsOfDirectory(atPath: earlierFolder(id).path))?.isEmpty == false }
+
+    /// Going back when it's asked for on its page or its card.
+    func undo(_ id: UUID, to version: String? = nil) { if goBack(id, to: version) { AskStage.shared.say("Taken back") } }
+
     private func keepEarlier(_ p: AppProfile, _ note: String) {
         let fm = FileManager.default, to = earlierFolder(p.id).appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000))", isDirectory: true)
         try? fm.createDirectory(at: to, withIntermediateDirectories: true)
@@ -484,15 +491,12 @@ final class ProfileShelf {
 
     // MARK: passing one on
 
-    /// One file with all of it, except what its pages keep.
-    func file(_ id: UUID) -> URL? {
-        guard let p = profile(id) else { return nil }
+    /// All of it for a file, except what its pages keep.
+    func file(_ p: AppProfile) -> Data {
         var out: [String: JSONValue] = ["flashProfile": 1, "profile": p.doc]
-        out["html"] = .object(p.pages.reduce(into: [:]) { $0[$1.id] = html($1.id, id).map { .string($0) } })
-        if p.look.backdrop?.kind == .picture, let d = try? Data(contentsOf: folder(id).appendingPathComponent("picture.jpg")) { out["picture"] = .string(d.base64EncodedString()) }
-        let name = AppProfile.slug(p.name)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name.isEmpty ? "profile" : name).flashprofile")
-        return (try? JSONValue.object(out).jsonString.write(to: url, atomically: true, encoding: .utf8)).map { url }
+        out["html"] = .object(p.pages.reduce(into: [:]) { $0[$1.id] = html($1.id, p.id).map { .string($0) } })
+        if p.look.backdrop?.kind == .picture, let d = try? Data(contentsOf: folder(p.id).appendingPathComponent("picture.jpg")) { out["picture"] = .string(d.base64EncodedString()) }
+        return Data(JSONValue.object(out).jsonString.utf8)
     }
 
     /// A profile file was opened from Files, Mail or AirDrop.
@@ -514,5 +518,19 @@ final class ProfileShelf {
         // a picture that didn't come with it isn't made here: that can cost money nobody agreed to
         _ = change(id, doc, pages: pages, note: "As it came", paints: false)
         return id
+    }
+}
+
+/// A profile as a file, written when it's shared.
+struct ProfileExport: Transferable {
+    let profile: AppProfile
+    private var name: String {
+        let n = AppProfile.slug(profile.name)
+        return "\(n.isEmpty ? "profile" : n).flashprofile"
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: UTType(filenameExtension: "flashprofile") ?? .data) { (e: ProfileExport) in await ProfileShelf.shared.file(e.profile) }
+            .suggestedFileName { $0.name }
     }
 }
