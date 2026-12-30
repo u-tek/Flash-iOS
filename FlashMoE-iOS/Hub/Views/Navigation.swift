@@ -227,14 +227,14 @@ struct ModelTitle: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
             .padding(.horizontal, Theme.Space.l)
-            .frame(height: 36)
+            .frame(minHeight: Theme.Size.iconButton)
             .background { if loads { LoadingFill() } }
             .glassEffect(.regular.interactive(), in: Pill())
-            .padding(.vertical, Theme.Space.xs).contentShape(Rectangle())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel(images ? "Model: \(label), takes images" : "Model: \(label)")
+        .accessibilityLabel("Model: \(label)")
         .accessibilityHint("Changes the model")
     }
 

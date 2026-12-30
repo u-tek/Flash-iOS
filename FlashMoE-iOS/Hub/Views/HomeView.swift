@@ -432,7 +432,7 @@ struct HomeView: View {
             }
             .padding(Theme.Space.s + 2).frame(width: 330)
         } else {
-            ModelMenu(selection: $model, actions: [], auto: Binding(get: { isAuto }, set: { if $0 { model = nil; AutoPick.shared.isOn = true } }), onAll: { picking = true })
+            ModelMenu(selection: $model, auto: Binding(get: { isAuto }, set: { if $0 { model = nil; AutoPick.shared.isOn = true } }), onAll: { picking = true })
         }
     }
 

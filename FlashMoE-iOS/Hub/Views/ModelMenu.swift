@@ -20,60 +20,8 @@ struct ModelPill: View {
     var body: some View {
         let label = isAuto ? "Auto" : providers.label(ref)
         let place = isAuto ? nil : PCLink.shared.now(ref).map { ModelPlace($0, providers) }
-        Button(action: action) {
-            HStack(spacing: Theme.Space.s) {
-                if isAuto {
-                    Image(systemName: "bolt").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Palette.textSecondary).frame(width: 20)
-                } else { place?.mark }
-                Text(ModelTitle.short(label)).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
-                    .lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 200)
-                if images { ImagesMark() }
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .padding(.horizontal, Theme.Space.l)
-            .frame(minHeight: Theme.Size.iconButton)
-            .background { LoadingFill() }
-            .glassEffect(.regular.interactive(), in: Pill())
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .accessibilityLabel("Model: \(label)")
-        .accessibilityValue([place?.name, images ? "Takes images" : nil].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint("Changes the model")
-    }
-}
-
-/// As much of the pill as has been loaded, or a band going across while that isn't known.
-private struct LoadingFill: View {
-    private let activity = ModelActivity.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let on = activity.phase == .loading
-        GeometryReader { g in
-            if on, let share = activity.progress {
-                Rectangle().fill(Theme.Palette.selected).frame(width: g.size.width * CGFloat(share))
-                    .animation(.smooth(duration: 0.4), value: share)
-            } else if on, reduceMotion {
-                Rectangle().fill(Theme.Palette.selected.opacity(0.6))
-            } else if on { Band(width: g.size.width) }
-        }
-        .clipShape(Pill())
-        .animation(Theme.Motion.page, value: on)
-        .allowsHitTesting(false)
-    }
-
-    private struct Band: View {
-        let width: CGFloat
-        @State private var across = false
-        var body: some View {
-            LinearGradient(colors: [.clear, Theme.Palette.selected, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: width * 0.7)
-                .offset(x: across ? width : -width * 0.7)
-                .onAppear { withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) { across = true } }
-        }
+        ModelTitle(label: label, color: Theme.Palette.textSecondary, symbol: isAuto ? "bolt" : place?.symbol, images: images, loads: true, action: action)
+            .accessibilityValue([place?.name, images ? "Takes images" : nil].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
