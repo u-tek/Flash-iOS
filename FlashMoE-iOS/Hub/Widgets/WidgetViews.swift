@@ -280,7 +280,7 @@ struct WidgetChatFrame: ViewModifier {
                     Button { apply(c) } label: {
                         Text(c.title).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(1)
                             .padding(.horizontal, Theme.Space.xl)
-                            .frame(height: 42)
+                            .frame(minHeight: Theme.Size.iconButton)
                             .glassEffect(.regular.interactive(), in: Pill())
                             .contentShape(Pill())
                     }

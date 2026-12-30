@@ -288,8 +288,6 @@ enum Theme {
         /// the square before a chat, a model, a project
         static let tile: CGFloat = 42
         static let searchField: CGFloat = 46
-        /// a choice you can slide along
-        static let seg: CGFloat = 40
         /// round buttons in the ask box and the menus
         static let iconButton: CGFloat = 44
         /// a row in a glass pane

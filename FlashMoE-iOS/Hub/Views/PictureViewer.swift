@@ -75,7 +75,7 @@ struct PictureViewer: View {
                     if let a = picture {
                         Button("Change") { dismiss(); router.edit(a) }
                         ShareLink(item: AttachmentStore.url(a))
-                        if hasHinge { Button { opposite = a } label: { Image(systemName: "person.wave.2") }.accessibilityLabel("Back screen") }
+                        if hasHinge { Button { opposite = a } label: { Image(systemName: "person.wave.2") }.accessibilityLabel("Show on the back") }
                         Button { PictureFiles.saveToPhotos(a); saved = a.id } label: {
                             Image(systemName: saved == a.id ? "checkmark" : "square.and.arrow.down")
                         }

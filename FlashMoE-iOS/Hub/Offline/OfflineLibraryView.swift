@@ -143,14 +143,8 @@ struct KiwixCatalogView: View {
     var body: some View {
         List {
             SettingsGroup {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Space.s) {
-                        ForEach(KiwixCatalog.Category.allCases) { c in
-                            Button { category = c } label: { Chip(text: c.title, selected: category == c) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                }
+                FilterRow(all: KiwixCatalog.Category.allCases, picked: $category) { $0.title }
+                    .listRowInsets(.horizontal, 0)
                 Toggle("All languages", isOn: $allLanguages)
             }
             if downloader.book != nil {

@@ -490,7 +490,7 @@ struct SourceChip: View {
         .padding(.leading, Theme.Space.s + 2).padding(.trailing, Theme.Space.l - 1)
         .frame(minHeight: 36)
         .background(Theme.Palette.surface, in: Pill())
-        .contentShape(Pill())
+        .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Source \(source.id): \(source.title), \(source.domain)")
         .accessibilityAddTraits(.isLink)
@@ -705,21 +705,6 @@ struct RoundIcon: View {
     /// A quiet icon with no fill (mic, +).
     static func plain(_ symbol: String, color: Color = Theme.Palette.textSecondary) -> RoundIcon {
         RoundIcon(symbol: symbol, fill: .clear, foreground: color, bold: false)
-    }
-}
-
-/// A capsule label (model tabs, focus modes, follow-up suggestions).
-struct Chip: View {
-    let text: String
-    var selected = false
-
-    var body: some View {
-        Text(text).lineLimit(1)
-            .font(Theme.Typography.chip)
-            .foregroundStyle(selected ? Theme.Palette.text : Theme.Palette.textSecondary)
-            .padding(.horizontal, Theme.Space.m + 1).frame(height: 32)
-            .background(selected ? Theme.Palette.selected : Theme.Palette.surface, in: Pill())
-            .overlay(Pill().strokeBorder(selected ? Theme.Palette.selectedBorder : Theme.Palette.hairline))
     }
 }
 

@@ -256,18 +256,18 @@ struct Seg<Value: Hashable>: View {
                     Text(o.name).font(Theme.Typography.line.weight(i == at ? .semibold : .medium))
                         .foregroundStyle(i == at ? Theme.Palette.text : Theme.Palette.textSecondary)
                         .lineLimit(1).minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity).frame(height: Theme.Size.seg - pad * 2)
+                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: Theme.Size.iconButton)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(i == at ? .isSelected : [])
             }
         }
-        .padding(pad)
+        .padding(.horizontal, pad)
         .background(alignment: .leading) {
             Pill().fill(Theme.Palette.slider)
                 .shadow(color: .black.opacity(0.14), radius: 3, y: 1)
-                .frame(width: one, height: Theme.Size.seg - pad * 2)
+                .frame(width: one).padding(.vertical, pad)
                 .scaleEffect(held ? 0.94 : 1)
                 .offset(x: pad + one * CGFloat(at))
         }

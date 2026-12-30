@@ -177,7 +177,7 @@ struct ModelsPage: View {
                         Image(systemName: "arrow.up.arrow.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
                     }
                     .font(Theme.Typography.label).foregroundStyle(Theme.Palette.text)
-                    .frame(width: 128, height: Theme.Size.seg)
+                    .padding(.horizontal, Theme.Space.l).frame(minWidth: 128, minHeight: Theme.Size.iconButton)
                     .background(Theme.Palette.surface, in: Pill())
                     .contentShape(Pill())
                 }

@@ -605,7 +605,7 @@ private struct SiteVersions: View {
             }
         }
         .frame(maxWidth: CGFloat(last + 1) * 26)
-        .frame(height: 32)
+        .frame(height: Theme.Size.iconButton)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { ruler = max(1, $0) }
         .animation(Theme.Motion.quick, value: at)
