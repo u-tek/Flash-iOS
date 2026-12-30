@@ -546,11 +546,10 @@ enum Cursor {
 
 // MARK: - rows in a pane
 
-/// A row in a glass pane: an icon or a coloured dot, a name, and a value or a chevron.
+/// A row in a glass pane: an icon, a name, and a value or a chevron.
 struct PaneRow: View {
     let title: String
     var symbol: String? = nil
-    var dot: Color? = nil
     var value: String? = nil
     var more = false
     var selected = false
@@ -558,32 +557,21 @@ struct PaneRow: View {
 
     var body: some View {
         Button(action: action) {
-            Self.label(title: title, symbol: symbol, dot: dot, value: value, more: more, selected: selected)
+            HStack(spacing: Theme.Space.m + 2) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(width: 24) }
+                Text(title).font(Theme.Typography.body).lineLimit(1)
+                Spacer(minLength: Theme.Space.s)
+                if let value { Text(value).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
+                if more { Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Palette.textTertiary) }
+            }
+            .foregroundStyle(Theme.Palette.text)
+            .padding(.horizontal, Theme.Space.m + 2)
+            .frame(minHeight: Theme.Size.paneRow)
+            .background(selected ? Theme.Palette.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    static func label(title: String, symbol: String? = nil, dot: Color? = nil, value: String? = nil,
-                      more: Bool = false, selected: Bool = false) -> some View {
-        HStack(spacing: Theme.Space.m + 2) {
-            if let dot { Circle().fill(dot).frame(width: 9, height: 9).padding(.horizontal, 1) }
-            if let symbol {
-                Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(width: 24)
-            }
-            Text(title).font(Theme.Typography.body).lineLimit(1)
-            Spacer(minLength: Theme.Space.s)
-            if let value { Text(value).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1) }
-            if more {
-                Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textTertiary)
-            }
-        }
-        .foregroundStyle(Theme.Palette.text)
-        .padding(.horizontal, Theme.Space.m + 2)
-        .frame(minHeight: Theme.Size.paneRow)
-        .background(selected ? Theme.Palette.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
     }
 }
 
