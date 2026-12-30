@@ -1,5 +1,5 @@
 /*
- * OutboxView.swift — the outbox: everything that left the phone, a group for each day, the
+ * OutboxView.swift — What was sent: everything that left the phone, a group for each day, the
  * newest first; and one of them, word for word. It reads HubKit's SentLog, and is the only thing
  * that does. What came from behind the journal's lock is shown once that's open.
  */
@@ -22,8 +22,8 @@ struct OutboxView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 SearchField(text: $query, focus: $searching).padding(.bottom, Theme.Space.s)
-                if all != nil, days.isEmpty {
-                    Text(found == nil ? "Nothing yet" : "Nothing found").font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
+                if found != nil, days.isEmpty {
+                    Text("Nothing found").font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary)
                         .padding(.top, Theme.Space.xxl)
                 }
                 ForEach(days) { d in
@@ -51,7 +51,7 @@ struct OutboxView: View {
                 Button { clearing = true } label: { Image(systemName: "trash") }.accessibilityLabel("Clear").disabled(all?.isEmpty != false)
             }
         }
-        .confirmationDialog("Clear the outbox?", isPresented: $clearing, titleVisibility: .visible) {
+        .confirmationDialog("Clear what was sent?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Clear", role: .destructive) { clear() }
         }
         .task { all = await SentLog.shared.entries() }
@@ -248,14 +248,15 @@ extension SentPlace {
 }
 
 extension AppPage {
+    /// What was sent, or what was hidden in it.
     var isOutbox: Bool {
         switch self {
-        case .outbox, .sent: true
+        case .outbox, .sent, .setting(.sent), .setting(.shield): true
         default: false
         }
     }
 
-    /// What the outbox calls the page something came from.
+    /// What the page something came from is called there.
     @MainActor static func called(_ p: AppPage?) -> String {
         switch p {
         case nil: "Home"
@@ -266,7 +267,7 @@ extension AppPage {
         case .file, .folder: "Files"
         case .recording: "Recordings"
         case .quiz: "Quiz"
-        case .examRound: "Exam"
+        case .examRound: SettingsDesk.name("model.exam")
         case .console: "Computer"
         case .comfy: "ComfyUI"
         case .companion, .companionAbout, .companionSetup: "Companions"

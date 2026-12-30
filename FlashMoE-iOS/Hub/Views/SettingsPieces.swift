@@ -316,18 +316,38 @@ struct SegRow<Value: Hashable>: View {
     private var name: some View { Text(SettingsDesk.name(id)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text) }
 }
 
-/// One of a list that can be picked, with a dot for what it is.
+/// A choice from a menu.
+struct PickerRow<Value: Hashable, Choices: View>: View {
+    let title: String
+    @Binding var selection: Value
+    @ViewBuilder let choices: Choices
+
+    var body: some View {
+        HStack {
+            Text(title).foregroundStyle(Theme.Palette.text)
+            Spacer(minLength: Theme.Space.m)
+            Picker(title, selection: $selection) { choices }
+                .labelsHidden().pickerStyle(.menu).tint(Theme.Palette.textSecondary)
+        }
+        .font(Theme.Typography.body)
+        .padding(.leading, RowSpace.side).padding(.trailing, Theme.Space.s)
+        .frame(minHeight: RowSpace.height)
+    }
+}
+
+/// One of a list that can be picked, with where it is or a dot for what it is.
 struct PickRow: View {
     let title: String
     var detail: String? = nil
     var dot: Color? = nil
+    var place: ModelPlace? = nil
     let isOn: Bool
     let action: () -> Void
 
     var body: some View {
         Button { Feel.tick(); withAnimation(Theme.Motion.quick) { action() } } label: {
             HStack(spacing: Theme.Space.m) {
-                if let dot { GlowDot(color: dot, size: 7) }
+                if let place { place.mark } else if let dot { GlowDot(color: dot, size: 7) }
                 Text(title).foregroundStyle(Theme.Palette.text).fontWeight(isOn ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Theme.Space.m)
                 if let detail { Text(detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit().lineLimit(1) }

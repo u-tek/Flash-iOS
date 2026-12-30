@@ -169,13 +169,13 @@ struct ConsolePage: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: Theme.Space.s) {
-                    GlowDot(color: desk.answers.map { $0 ? Theme.Palette.good : Theme.Palette.danger } ?? Theme.Palette.textTertiary, size: 7)
+                    if desk.answers == true { GlowDot(color: Theme.Palette.good) }
                     Text(name).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                    if let on = desk.answers { Text(on ? "On" : "Off").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
                 }
                 .padding(.horizontal, Theme.Space.l).frame(height: Theme.Size.iconButton)
                 .glassEffect(.regular.tint(Theme.Palette.paneTint), in: Pill())
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(desk.answers.map { $0 ? "Answers" : "Doesn’t answer" } ?? "")
             }
             .sharedBackgroundVisibility(.hidden)   // the pill has its own glass
             if !desk.blocks.isEmpty {
@@ -231,8 +231,24 @@ private struct ConsoleBlock: View {
     let edit: () -> Void
 
     var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.s) {
+            words
+            if block.state != .thinking, block.state != .waiting, !block.command.isEmpty { MoreMenu(of: block.command) { items } }
+        }
+        .contextMenu { if block.state != .thinking, !block.command.isEmpty { items } }
+    }
+
+    @ViewBuilder private var items: some View {
+        if !block.output.isEmpty { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = block.output } }
+        Button("Copy the command", systemImage: "terminal") { UIPasteboard.general.string = block.command }
+        Button("Change", systemImage: "pencil", action: edit)
+        if block.state != .running { Button("Run again", systemImage: "arrow.clockwise") { desk.run(block.id) } }
+        Button("Remove", systemImage: "trash", role: .destructive) { desk.drop(block.id) }
+    }
+
+    private var words: some View {
         let waits = block.state == .waiting
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
             if let q = block.question { Text(q).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary) }
             if block.state == .thinking {
                 ProgressView().frame(height: 24)
@@ -259,14 +275,5 @@ private struct ConsoleBlock: View {
         .padding(waits ? Theme.Space.xl : 0)
         .background { if waits { RoundedRectangle(cornerRadius: Theme.Radius.group, style: .continuous).fill(Theme.Palette.surface) } }
         .contentShape(Rectangle())
-        .contextMenu {
-            if block.state != .thinking, !block.command.isEmpty {
-                if !block.output.isEmpty { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = block.output } }
-                Button("Copy the command", systemImage: "terminal") { UIPasteboard.general.string = block.command }
-                Button("Change", systemImage: "pencil", action: edit)
-                if block.state != .running { Button("Run again", systemImage: "arrow.clockwise") { desk.run(block.id) } }
-                Button("Remove", systemImage: "trash", role: .destructive) { desk.drop(block.id) }
-            }
-        }
     }
 }

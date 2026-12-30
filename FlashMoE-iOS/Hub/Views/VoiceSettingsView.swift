@@ -1,7 +1,7 @@
 /*
  * VoiceSettingsView.swift — Settings → Voice: who speaks in voice mode and Read aloud.
- * Phonon or ZONOS3-Mini on the phone, the iPhone's own voices, or OpenAI's with the user's key. And
- * the models of dictation and of who says what in a recording.
+ * Phonon or ZONOS3-Mini on the phone, the iPhone's own voices, or OpenAI's with the user's key. The
+ * models of dictation and of who says what in a recording. And running the app by asking.
  * Styling comes from Theme / Components.
  */
 
@@ -21,35 +21,34 @@ struct VoiceSettingsView: View {
     @State private var sampleError: String?
 
     var body: some View {
-        SettingsPage(title: "Voice") {
+        SettingsPage(title: SettingEntry.Page.voice.name) {
             RowGroup {
-                VStack(spacing: Theme.Space.s) {
-                    ForEach(engines, id: \.id) { e in
-                        PickRow(title: e.name, detail: e.detail, isOn: source == e.id) { source = e.id }
+                UnfoldRow(id: "voice", value: NaturalVoice.speaker(providers)) {
+                    VStack(spacing: Theme.Space.s) {
+                        ForEach(engines, id: \.id) { e in
+                            PickRow(title: e.name, detail: e.detail, isOn: source == e.id) { source = e.id }
+                        }
+                    }
+                    voices
+                    if let sampleError { ErrorNotice(text: sampleError).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l) }
+                }
+                if SpeechModel.knowsLanguage {
+                    UnfoldRow(id: "voice.dictation", value: dictation.isOnPhone ? "On" : "Off") {
+                        PackRow(pack: dictation) { RowLine(title: "Parakeet Ultra", value: dictation.size) }
+                        credit("NVIDIA and Moondream, CC BY 4.0", SpeechModel.page)
                     }
                 }
-                .padding(.vertical, Theme.Space.m)
-                .setting("voice")
-            }
-            RowGroup {
-                voices
-                if let sampleError { ErrorNotice(text: sampleError).padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l) }
-            }
-            if SpeechModel.knowsLanguage {
-                RowGroup(title: SettingsDesk.name("voice.dictation")) {
-                    PackRow(pack: dictation) { RowLine(title: "Parakeet Ultra", value: dictation.size) }.setting("voice.dictation")
-                    Link(destination: SpeechModel.page) {
-                        RowLine(title: "NVIDIA and Moondream, CC BY 4.0") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) }
-                    }
-                    .buttonStyle(RowStyle())
+                UnfoldRow(id: "voice.speakers", value: speakers.isOnPhone ? "On" : "Off") {
+                    PackRow(pack: speakers) { RowLine(title: "Community-1", value: speakers.size) }
+                    credit("pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference, CC BY 4.0", SpeakerModel.page)
                 }
             }
-            RowGroup(title: SettingsDesk.name("voice.speakers")) {
-                PackRow(pack: speakers) { RowLine(title: "Community-1", value: speakers.size) }.setting("voice.speakers")
-                Link(destination: SpeakerModel.page) {
-                    RowLine(title: "pyannote, WeSpeaker, BUT Speech@FIT and Fluid Inference, CC BY 4.0") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) }
+            RowGroup(title: "Asking") {
+                SwitchRow(id: "app.itself")
+                SwitchRow(id: "app.touch")
+                if !AppDesk.shared.commands.isEmpty {
+                    UnfoldRow(id: "app.own", value: "\(AppDesk.shared.commands.count)") { OwnCommands() }
                 }
-                .buttonStyle(RowStyle())
             }
         }
         .animation(Theme.Motion.pane, value: source)
@@ -59,6 +58,14 @@ struct VoiceSettingsView: View {
             if source == NaturalVoice.livelySource { LivelyDesk.shared.warmUp() } else if PhononVoice.isOnPhone { pack.warmUp() }
         }
         .onDisappear { Speech.shared.stop() }
+    }
+
+    /// Whose model it is.
+    private func credit(_ words: String, _ page: URL) -> some View {
+        Link(destination: page) {
+            RowLine(title: words) { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) }
+        }
+        .buttonStyle(RowStyle())
     }
 
     private struct Engine { let id: String, name: String, detail: String }
@@ -128,6 +135,28 @@ struct VoiceSettingsView: View {
         case .premium: return "Premium"
         case .enhanced: return "Enhanced"
         default: return "Standard"
+        }
+    }
+}
+
+/// Things the app was shown once, by the name it does them under.
+private struct OwnCommands: View {
+    @State private var desk = AppDesk.shared
+
+    var body: some View {
+        ForEach(desk.commands) { c in
+            HStack(spacing: 0) {
+                Button { desk.play(c) } label: {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(c.name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
+                        Text(c.steps.map(desk.line).filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(3)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.m)
+                }
+                .buttonStyle(RowStyle())
+                CrossButton(label: "Forget \(c.name)", quiet: true) { withAnimation(Theme.Motion.quick) { desk.forget(c) } }.padding(.trailing, Theme.Space.xs)
+            }
         }
     }
 }

@@ -34,9 +34,9 @@ final class SettingsDesk {
     var entries: [SettingEntry] {
         let s = HubServices.shared
         let tools = s.tools.entries.map { t in
-            SettingEntry(id: "tool.\(t.id)", name: t.title.replacingOccurrences(of: ": ", with: ", "), page: t.group == nil ? .tools : .connections, control: .looked, words: "tool \(t.detail)")
+            SettingEntry(id: "tool.\(t.id)", name: t.title.replacingOccurrences(of: ": ", with: ", "), page: .tools, control: .looked, words: "tool \(t.detail)")
         }
-        let models = s.providers.localModels.map { SettingEntry(id: "local.\($0.key)", name: ModelTitle.short($0.name), page: .models, control: .page, words: "model \($0.name) delete context") }
+        let models = s.providers.localModels.map { SettingEntry(id: "local.\($0.key)", name: ModelTitle.short($0.name), page: .every, control: .page, words: "model \($0.name) delete context") }
         let accounts = s.providers.cloudProviders.map { SettingEntry(id: "account.\($0.id.uuidString)", name: $0.name, page: .accounts, control: .page, words: "account api key provider") }
         return SettingsIndex.all.filter { isThere($0.id) } + models + accounts + tools
     }
@@ -129,45 +129,38 @@ final class SettingsDesk {
 
     // MARK: going to one
 
-    /// Settings on the first page although their subject has a page of its own.
-    private static let inFront: Set<String> = ["model.default", "model.thinking", "privacy"]
-    /// What has to be unfolded for a setting to be seen.
-    private static let folds: [String: String] = [
-        "look.size": "text", "look.font": "text", "look.messages": "text", "look.compact": "text", "look.glow": "text", "look.reset": "text",
-        "answers.names": "app.chats", "app.import": "app.chats", "app.delete": "app.chats",
-    ]
     /// Rows that unfold themselves.
-    private static let unfolds: Set<String> = [
-        "model.default", "app.updates", "tools.search", "connect.key",
-        "privacy.kinds", "model.token", "connect.github",
-    ]
+    private static let unfolds: Set<String> = ["model.default", "voice", "voice.dictation", "voice.speakers", "app.own", "connect.mcp", "connect.shortcuts", "connect.pictures", "model.token", "connect.github"]
 
-    static func isInFront(_ e: SettingEntry) -> Bool { inFront.contains(e.id) || e.page == .answers || e.page == .app }
-
-    /// The pages to open for it.
-    private func way(to e: SettingEntry) -> [AppPage] {
-        if Self.isInFront(e) { return [.settings] }
-        switch e.page {
-        case .files: return [.files, .offline]
-        case .tonight: return [.tonight]
-        case .create: return e.id == "create.comfy" ? [.create, .comfy] : [.create]
-        case .journal: return [.journal]
-        case .companions: return [.companions]
-        case .you: return e.id == "style" ? [.settings, .style] : e.id.hasPrefix("loose") ? [.settings, .looseEnds] : [.settings, .setting(.you)]
-        default: return [.settings, .setting(e.page)]
+    /// The pages to open for a page of Settings, or for where a setting is used.
+    static func way(to p: SettingEntry.Page) -> [AppPage] {
+        switch p {
+        case .profiles: [.settings, .profiles]
+        case .every, .accounts, .spending: [.settings, .setting(.models), .setting(p)]
+        case .tonight: [.tonight]
+        case .create: [.create]
+        case .journal: [.journal]
+        case .companions: [.companions]
+        default: [.settings, .setting(p)]
         }
     }
 
     func show(_ e: SettingEntry) {
         query = ""
-        if let f = Self.folds[e.id] { open.insert(f) }
         if Self.unfolds.contains(e.id) || e.id.hasPrefix("local.") || e.id.hasPrefix("account.") && e.id != "account.add" { open.insert(e.id) }
+        if e.id.hasPrefix("tool.") { open.insert(ToolKind.of(String(e.id.dropFirst(5)))?.id ?? "connect.mcp") }
         if e.page == .create { WidgetShelf.shared.side = .pictures }
-        let to = way(to: e), router = HubServices.shared.router
+        let to = e.id == "create.comfy" ? [.create, .comfy] : Self.way(to: e.page), router = HubServices.shared.router
         if router.path != to || PanelState.shared.isOpen {
             if to.count > 1 { router.open(to[1], in: to[0]) } else { router.open(to[0]) }
+            if to.count > 2 { router.push(to[2]) }
         }
         light(e.id)
+    }
+
+    /// The same by its id, when it's there.
+    func show(_ id: String) {
+        if let e = entries.first(where: { $0.id == id }) { show(e) }
     }
 
     /// Its row lights up for a moment, where it is. `after`: once a sheet is out of the way.
@@ -189,21 +182,27 @@ final class SettingsDesk {
 extension SettingEntry.Page {
     var symbol: String {
         switch self {
-        case .models: "cpu"
+        case .profiles: "square.on.square"
+        case .look: "sun.max"
+        case .models, .every: "cpu"
         case .accounts: "person.badge.key"
         case .spending: "dollarsign.circle"
         case .answers: "text.alignleft"
-        case .you: "person.crop.circle"
         case .voice: "waveform"
+        case .computers: "desktopcomputer"
         case .tools: "wrench.and.screwdriver"
-        case .connections: "cable.connector"
-        case .app: "app"
-        case .files: "folder"
+        case .shield: "eye.slash"
+        case .memory: "brain.head.profile"
+        case .sent: "arrow.up"
+        case .chats: "bubble.left"
+        case .notifications: "bell"
+        case .books: "books.vertical"
+        case .updates: "arrow.down.circle"
+        case .developer: "waveform.path.ecg"
         case .tonight: "moon"
         case .create: "paintbrush.pointed"
         case .journal: "book.closed"
         case .companions: "heart"
-        case .developer: "waveform.path.ecg"
         }
     }
 }
@@ -243,44 +242,34 @@ enum Thinking: String, CaseIterable, Identifiable {
     }
 }
 
-/// The tools by what they're for: one tile each. Which single ones are on is saved as before.
+/// The tools by what they're for, a row each. Which single ones are on is saved as before.
 struct ToolKind: Identifiable {
     let name: String
-    let symbol: String
     let tools: [String]
-    var id: String { name }
+    var id: String { "tools.\(name)" }
 
-    static let all: [ToolKind] = [
-        ToolKind(name: "Web", symbol: "globe", tools: ["web_search", "fetch_page"]),
-        ToolKind(name: "Browser", symbol: "safari", tools: ["browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_screenshot"]),
-        ToolKind(name: "This app", symbol: "theatermasks", tools: ["app_find", "app_open", "app_set", "app_chat", "app_undo", "profile_read", "profile_edit", "profile_use"]),
-        ToolKind(name: "Websites", symbol: "macwindow", tools: ["build_website"]),
-        ToolKind(name: "Code", symbol: "chevron.left.forwardslash.chevron.right", tools: ["run_python"]),
-        ToolKind(name: "Pictures", symbol: "paintbrush.pointed", tools: ["generate_image"]),
-        ToolKind(name: "Songs", symbol: "music.note", tools: ["make_song"]),
-        ToolKind(name: "Files", symbol: "folder", tools: ["list_files", "read_file", "write_file", "edit_file", "delete_file"]),
-        ToolKind(name: "Find", symbol: "text.magnifyingglass", tools: ["find", "offline_lookup"]),
-        ToolKind(name: "Memory", symbol: "brain.head.profile", tools: ["remember", "forget"]),
-        ToolKind(name: "Skills", symbol: "graduationcap", tools: ["skill_save", "skill_read"]),
-        ToolKind(name: "Calendar", symbol: "calendar", tools: ["calendar_events", "calendar_add"]),
-        ToolKind(name: "Reminders", symbol: "checklist", tools: ["reminders_list", "reminders_add"]),
-        ToolKind(name: "People", symbol: "person.crop.circle", tools: ["contacts_search", "message_draft", "email_draft"]),
-        ToolKind(name: "Alarms", symbol: "alarm", tools: ["alarm_set", "timer_start", "alarm_list", "alarm_cancel"]),
-        ToolKind(name: "Weather", symbol: "cloud.sun", tools: ["weather"]),
-        ToolKind(name: "Maps", symbol: "map", tools: ["places_search", "directions"]),
-        ToolKind(name: "Photos", symbol: "photo", tools: ["search_photos", "scan_document"]),
-        ToolKind(name: "Translate", symbol: "translate", tools: ["translate_text"]),
-        ToolKind(name: "GitHub", symbol: "arrow.triangle.pull", tools: ["github_clone", "github_status", "github_push", "github_pull_request", "github_api"]),
-        ToolKind(name: "Computers", symbol: "desktopcomputer", tools: ["ssh_run", "ssh_upload", "ssh_download", "pc_agent_start", "pc_agent_status"]),
-        ToolKind(name: "Shortcuts", symbol: "square.2.layers.3d", tools: ["run_shortcut"]),
-        ToolKind(name: "Widgets", symbol: "square.grid.2x2", tools: ["widget_edit"]),
-        ToolKind(name: "Quiz", symbol: "questionmark.square", tools: ["quiz_me"]),
+    private static let known: [ToolKind] = [
+        ToolKind(name: "Web", tools: ["web_search", "fetch_page"]),
+        ToolKind(name: "Browser", tools: ["browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_back", "browser_screenshot"]),
+        ToolKind(name: "Calendar", tools: ["calendar_events", "calendar_add"]),
+        ToolKind(name: "Reminders", tools: ["reminders_list", "reminders_add"]),
+        ToolKind(name: "People", tools: ["contacts_search", "message_draft", "email_draft"]),
+        ToolKind(name: "Alarms", tools: ["alarm_set", "timer_start", "alarm_list", "alarm_cancel"]),
+        ToolKind(name: "Weather", tools: ["weather"]),
+        ToolKind(name: "Maps", tools: ["places_search", "directions"]),
+        ToolKind(name: "Files", tools: ["list_files", "read_file", "write_file", "edit_file", "delete_file"]),
+        ToolKind(name: "Photos", tools: ["search_photos", "scan_document"]),
+        ToolKind(name: "Pictures", tools: ["generate_image"]),
+        ToolKind(name: "Songs", tools: ["make_song"]),
+        ToolKind(name: "Code", tools: ["run_python", "build_website"]),
+        ToolKind(name: "Shortcuts", tools: ["run_shortcut"]),
     ]
 
-    /// One in the app that no tile has (a new tool): it gets its place under Other.
-    @MainActor static func other(_ registry: ToolRegistry) -> ToolKind? {
-        let had = Set(all.flatMap(\.tools))
-        let rest = registry.builtinEntries.map(\.id).filter { !had.contains($0) }
-        return rest.isEmpty ? nil : ToolKind(name: "Other", symbol: "ellipsis", tools: rest)
+    /// All of them. What no kind has is under Other tools, a new one too.
+    @MainActor static var all: [ToolKind] {
+        let had = Set(known.flatMap(\.tools))
+        return known + [ToolKind(name: "Other tools", tools: HubServices.shared.tools.builtinEntries.map(\.id).filter { !had.contains($0) })]
     }
+
+    @MainActor static func of(_ tool: String) -> ToolKind? { all.first { $0.tools.contains(tool) } }
 }

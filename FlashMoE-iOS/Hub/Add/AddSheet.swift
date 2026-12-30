@@ -349,7 +349,7 @@ struct AddChip: View {
                 .foregroundStyle(isOn ? Theme.Palette.onProminent : Theme.Palette.text)
                 .padding(.horizontal, Theme.Space.l).frame(height: 38)
                 .background(isOn ? Theme.Palette.prominent : Theme.Palette.surfaceStrong, in: Pill())
-                .contentShape(Pill())
+                .frame(height: Theme.Size.iconButton).contentShape(Rectangle())
         }
         .buttonStyle(.press)
         .accessibilityAddTraits(isOn ? .isSelected : [])

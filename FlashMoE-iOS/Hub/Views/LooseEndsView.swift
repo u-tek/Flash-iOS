@@ -17,17 +17,13 @@ struct LooseEndsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.xxxl) {
-                list
-                LooseSettings()
-            }
-            .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
-            .readableWidth()
+            list
+                .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
+                .readableWidth()
         }
-        .modifier(LeadsToSetting())
         .softTop()
         .screenBackground()
-        .navigationTitle(AppPlace.loose.name)
+        .navigationTitle(SettingsDesk.name("loose"))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AsksToRemind(asked: $asked))
         .onChange(of: phase, initial: true) { _, p in
@@ -47,9 +43,6 @@ struct LooseEndsView: View {
             if !g.open.isEmpty { LooseGroup(title: "Open", all: g.open, asked: $asked) }
             if !g.later.isEmpty { LooseGroup(title: "Later", all: g.later, asked: $asked) }
             if !own.isEmpty { fromJournal(own) }
-            if desk.ends.open.isEmpty, own.isEmpty {
-                NothingYet("Nothing yet").padding(.vertical, Theme.Space.xxxl)
-            }
         }
         .animation(Theme.Motion.page, value: desk.ends)
         .animation(Theme.Motion.page, value: desk.own)
@@ -116,13 +109,13 @@ private struct LooseRow: View {
     @Environment(AppRouter.self) private var router
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Space.s) {
+        HStack(alignment: .top, spacing: 0) {
             Button { finish(.done, "Done") } label: {
                 Image(systemName: "circle").font(.system(size: 23, weight: .light)).foregroundStyle(Theme.Palette.textTertiary)
-                    .frame(width: 32, height: Theme.Size.iconButton, alignment: .leading).contentShape(Rectangle())
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.press)
-            .accessibilityLabel("Done")
+            .accessibilityLabel("Done, \(end.text)")
             Button(action: open) { words }.buttonStyle(.press)
             more
         }
@@ -146,7 +139,7 @@ private struct LooseRow: View {
     }
 
     private var more: some View {
-        MoreMenu {
+        MoreMenu(of: end.text) {
             Button("Make a reminder", systemImage: "checklist", action: remind)
             Menu("Later", systemImage: "clock") {
                 Button("Tomorrow") { later(1) }
@@ -191,22 +184,16 @@ private struct LooseRow: View {
     }
 }
 
-/// Whether it looks for them, and the one message a day with its time.
-private struct LooseSettings: View {
+/// The one message a day, with its time: in Settings → Notifications.
+struct DailyToDo: View {
     @State private var desk = LooseEndDesk.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            RowGroup {
-                SwitchRow(id: "loose.find")
-                SwitchRow(id: "loose.tell")
-                if let at = desk.tellsAt {
-                    RowLine(title: "Time") {
-                        DatePicker("Time", selection: Binding(get: { time(at) }, set: { desk.tell(at: minutes($0)) }), displayedComponents: .hourAndMinute).labelsHidden()
-                    }
-                }
+        SwitchRow(id: "loose.tell")
+        if let at = desk.tellsAt {
+            RowLine(title: "Time") {
+                DatePicker("Time", selection: Binding(get: { time(at) }, set: { desk.tell(at: minutes($0)) }), displayedComponents: .hourAndMinute).labelsHidden()
             }
-            if desk.tellsAt != nil { NotificationsOff().padding(.horizontal, RowSpace.side) }
         }
     }
 

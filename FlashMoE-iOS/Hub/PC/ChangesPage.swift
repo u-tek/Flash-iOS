@@ -20,7 +20,7 @@ struct ChangesView: View {
     private var ask: AskModel { stage.model(for: .changes) }
 
     var body: some View {
-        SettingsPage(title: AppPlace.changes.name) {
+        SettingsPage(title: SettingsDesk.name("app.changes")) {
             if let p = desk.problem { ErrorNotice(text: p).padding(.leading, Theme.Space.s) }
             way
             if desk.isSending { StatusLine(text: "Sending it", color: Theme.Glows.loading.a).padding(.leading, Theme.Space.s) }
@@ -47,10 +47,7 @@ struct ChangesView: View {
     /// What it still takes.
     @ViewBuilder private var way: some View {
         if link.pc == nil {
-            Button("Pair with your PC") {
-                if let e = SettingsDesk.shared.entries.first(where: { $0.id == "model.pc.pair" }) { SettingsDesk.shared.show(e) }
-            }
-            .buttonStyle(.wideMain)
+            Button("Pair with your PC") { SettingsDesk.shared.show("model.pc.pair") }.buttonStyle(.wideMain)
         } else if !link.use {
             Button("Use \(link.pc?.name ?? "your PC")") { link.use = true }.buttonStyle(.wideMain)
         } else if let t = desk.trouble ?? desk.tools?.problem {
@@ -61,12 +58,14 @@ struct ChangesView: View {
     }
 
     private func row(_ c: PCChange) -> some View {
-        Button { router.push(.change(c.id)) } label: {
-            WishLine(words: c.name, change: c, lines: 2)
+        HStack(spacing: 0) {
+            Button { router.push(.change(c.id)) } label: { WishLine(words: c.name, change: c, lines: 2) }.buttonStyle(RowStyle())
+            MoreMenu(of: c.name) { delete(c) }
         }
-        .buttonStyle(RowStyle())
-        .contextMenu { Button(c.away, systemImage: "trash", role: .destructive) { deleting = c } }
+        .contextMenu { delete(c) }
     }
+
+    private func delete(_ c: PCChange) -> some View { Button(c.away, systemImage: "trash", role: .destructive) { deleting = c } }
 
     private func send(_ words: String, paid: Bool = false) {
         Task {
@@ -162,7 +161,7 @@ struct ChangePage: View {
         ZStack { page }
             .roomForAskBox()
             .screenBackground()
-            .navigationTitle(AppPlace.changes.name)
+            .navigationTitle(SettingsDesk.name("app.changes"))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: Binding(get: { !wide && opened != nil }, set: { if !$0 { open = nil } })) { fileSheet }
     }
