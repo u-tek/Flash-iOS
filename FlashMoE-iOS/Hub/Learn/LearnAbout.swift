@@ -1,5 +1,5 @@
 /*
- * LearnAbout.swift — behind the small menu of the Learn page: the language, the voice and the model, what the teacher keeps
+ * LearnAbout.swift — behind Settings in the menu of the Learn page's title: the voice and the model, what the teacher keeps
  * in mind, the progress to share or to delete, and who made the word data.
  */
 
@@ -13,14 +13,12 @@ struct LearnAboutView: View {
     @State private var pc = PCLink.shared
     @State private var asking = false
     @State private var authors = ""
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(ProviderStore.self) private var providers
 
     var body: some View {
         SettingsPage(title: NavItem.learn.title) {
             RowGroup {
-                UnfoldRow(id: "learn.language", title: "Language", value: desk.pack?.name) { languages }
                 if let p = desk.pack { UnfoldRow(id: "learn.voice", title: "Voice", value: LearnVoice.chosen(p).map(Self.name)) { voices(p) } }
                 UnfoldRow(id: "learn.model", title: "Model", value: model.map { ModelTitle.short(providers.label($0)) } ?? "None") { models }
             }
@@ -78,12 +76,6 @@ struct LearnAboutView: View {
 
     // MARK: what's chosen
 
-    @ViewBuilder private var languages: some View {
-        let all = LanguagePacks.all, more = store.begun.filter { id in !all.contains { $0.id == id } }.compactMap { LanguagePacks.pack($0) }
-        ForEach(all + more) { p in PickRow(title: p.name, isOn: p.id == desk.pack?.id) { if p.id != desk.pack?.id { desk.pick(p) } } }
-        ActRow(title: "Another language") { desk.change(); dismiss() }
-    }
-
     @ViewBuilder private func voices(_ p: LanguagePack) -> some View {
         let now = LearnVoice.chosen(p)
         ForEach(LearnVoice.all(p), id: \.identifier) { v in
@@ -101,8 +93,7 @@ struct LearnAboutView: View {
         let picked = store.choices.model
         PickRow(title: "Automatic", isOn: picked == nil) { choose(nil) }
         ForEach(LearnMind.choices, id: \.self) { m in
-            let leaves = !JournalMind.isPrivate(m)
-            PickRow(title: ModelTitle.short(providers.label(m)), detail: pc.isPC(m.providerId) ? pc.pc?.name ?? "PC" : leaves ? providers.provider(m.providerId)?.name : nil, dot: leaves ? Theme.Glows.thinking.a : Theme.Palette.good, isOn: m == picked) { choose(m) }
+            PickRow(title: ModelTitle.short(providers.label(m)), detail: pc.isPC(m.providerId) ? pc.pc?.name ?? "PC" : JournalMind.isPrivate(m) ? nil : providers.provider(m.providerId)?.name, isOn: m == picked) { choose(m) }
         }
     }
     private func choose(_ m: ModelRef?) { store.choose(model: m); desk.newModel() }

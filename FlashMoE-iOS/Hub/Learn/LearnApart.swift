@@ -225,7 +225,7 @@ private struct LearnApartRoom: Equatable {
         r.isOpen = true; r.size = s.size; r.letters = 72
         r.left = Double(s.left); r.right = Double(s.right)
         r.pages = (Double(s.left) / 2, Double(s.right + s.size.width) / 2)
-        let bottom = Double(s.size.height - max(s.talk, 60)) - 6, top = Double(s.edge) + 34
+        let bottom = Double(s.size.height - max(s.talk, 60)) - 6, top = Double(s.edge) + 10
         r.kin = bottom - 38; r.labels = r.kin - 38 - 32
         let high = max(60, min(286, r.labels - 26 - top))
         r.y = top + high / 2; r.most = CGSize(width: min(330, 2 * r.pages.left - 48), height: high)

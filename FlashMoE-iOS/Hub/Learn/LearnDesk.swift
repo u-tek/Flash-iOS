@@ -33,7 +33,7 @@ final class LearnDesk {
     /// What she offers: the arrow begins it.
     private(set) var offered: LanguageStep?
 
-    /// Today's sheet is pulled down.
+    /// The page of words is open.
     var isDown = false
     private(set) var kept: [LearnKept] = []
 
@@ -83,7 +83,7 @@ final class LearnDesk {
     }
     var name: String { LearnLook.name(pack) }
     /// What the ask box says.
-    var prompt: String { isDown ? "Find" : exercise?.asks == true ? "Answer or ask" : "Ask \(name)" }
+    var prompt: String { isDown ? "Find" : exercise?.asks == true ? "Answer or ask" : "Ask your teacher" }
 
     // MARK: coming in
 
@@ -121,13 +121,13 @@ final class LearnDesk {
         store.choose(language: p.id)
         begin(p)
     }
-    /// From the page behind the menu: all of it is chosen again.
+    /// Another language: all of it is chosen again.
     func change() { work?.cancel(); isThinking = false; withAnimation(Theme.Motion.page) { choose() } }
 
     private func begin(_ p: LanguagePack) {
         work?.cancel()
         restAll()
-        isDown = false; byHerself = nil   // there's nothing under the sheet until it's read
+        isDown = false; byHerself = nil   // there are no words until they're read
         pack = p; study = nil; visit = nil; offered = nil; under = []; kept = []; earlier = []; you = ""
         store.readDays()
         store.tidyTakes()
@@ -331,6 +331,31 @@ final class LearnDesk {
             return
         }
         hang(e)
+    }
+
+    /// Whether an exercise can be done now. Nil: this language has none like it.
+    func can(_ id: String) -> Bool? {
+        guard let s = study else { return nil }
+        switch id {
+        case "lesson": return s.own.hasPrefix("en") ? s.there.subtracting(cannot).contains(.voice) : nil
+        case LearnApart.id: return shelf.drills?.pieces.map { !$0.toTakeApart(s, most: 1).isEmpty }
+        default: return s.can(id, without: cannot)
+        }
+    }
+
+    /// Chosen from the list of all of them.
+    func start(_ id: String) {
+        guard let s = study, visit != nil else { return }
+        work?.cancel(); isThinking = false; byHerself = nil
+        defer { withAnimation(Theme.Motion.page) { isDown = false } }
+        if id == "lesson" { lesson(); return }
+        if id == LearnApart.id { practise(LanguageStep(id, Array((shelf.drills?.pieces?.toTakeApart(s) ?? []).shuffled().prefix(5)))); return }
+        let was = under.first?.line
+        putAway()
+        // it hangs there already
+        if let e = exercise, e.round.step.activity == id { if let was { say(was); e.wake() }; return }
+        let plan = LanguagePlanner.next(s, wish: LanguageWish(only: [id], new: id == "meet" ? true : nil))
+        if let step = plan.step { Feel.send(); begin(step) } else { say([LearnPart(plan.why.words)]) }
     }
 
     /// What was answered in a round that's put away counts; the rest is left.
@@ -588,6 +613,7 @@ final class LearnDesk {
         LearnVoice.stop()
         if let w = quiet(t) { if stays(t, w, spoken: spoken) { return } } else {
             if exercise?.hears != true, let r = LearnReading.pasted(self, t) { aside(r); return }
+            if t.caseInsensitiveCompare(LearnExercises.name(LearnApart.id) ?? "") == .orderedSame, can(LearnApart.id) == true { you = t; start(LearnApart.id); return }
             if DrillLesson.isWanted(t), study?.own.hasPrefix("en") == true, !isAnswer(t) { you = t; lesson(); return }
             if let e = exercise, e.asks, e.take(t, spoken: spoken) { you = t; return }
         }
@@ -740,7 +766,7 @@ final class LearnDesk {
         return out
     }
 
-    // MARK: what's behind the sheet
+    // MARK: the page of words
 
     /// Sets the page of words again, away from the screen.
     private func look() {

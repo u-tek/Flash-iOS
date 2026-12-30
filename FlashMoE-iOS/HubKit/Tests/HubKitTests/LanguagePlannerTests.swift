@@ -103,6 +103,12 @@ final class LanguagePlannerTests: XCTestCase {
         let es = LanguagePacks.pack("es")!
         XCTAssertEqual(LanguageStudy(es, words: Self.words, phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "read", "talk"], "no tones and no characters in Spanish")
         XCTAssertEqual(LanguageStudy(LanguagePacks.pack("ja")!, words: Self.words, phone: everything).possible.map(\.id), ["meet", "recognise", "recall", "hear", "say", "write", "read", "talk"])
+        // in a list of all of them what a language has nothing of isn't there, and what's missing just now is
+        let all = LanguageActivity.all + [.sayTones, .trace, .accent], some = LanguageStudy(es, words: Self.words, phone: [.voice, .finger], activities: all), tones = LanguageStudy(zh, words: Self.words, phone: [.voice], activities: all)
+        for id in ["write", "trace", "saytones", "accent", "nothing"] { XCTAssertNil(some.can(id), id) }
+        XCTAssertEqual(some.can("meet"), true); XCTAssertEqual(some.can("talk"), false); XCTAssertEqual(some.can("say"), false)
+        XCTAssertEqual(some.can("hear"), true); XCTAssertEqual(some.can("hear", without: [.voice]), false)
+        XCTAssertEqual(tones.can("saytones"), false); XCTAssertEqual(tones.can("write"), false); XCTAssertNil(tones.can("accent"))
         let bare = LanguageStudy(es, phone: []); XCTAssertNil(LanguagePlanner.next(bare).step); XCTAssertEqual(LanguagePlanner.next(bare).why.kind, .needs)
     }
 

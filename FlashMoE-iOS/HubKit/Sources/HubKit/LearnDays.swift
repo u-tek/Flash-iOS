@@ -1,5 +1,5 @@
 /*
- * LearnDays.swift — what's behind today's sheet on the Learn page: what happened each day (words met, stories, talks, photos),
+ * LearnDays.swift — what's behind Words on the Learn page: what happened each day (words met, stories, talks, photos),
  * and the page of all words known, bright where they're sure and faint where they're being lost. Also an exercise that
  * was left half done, so it goes on where it stopped.
  */
