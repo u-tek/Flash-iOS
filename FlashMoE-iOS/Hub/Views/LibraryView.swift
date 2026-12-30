@@ -139,9 +139,9 @@ struct LibraryView: View {
         }
     }
 
-    private func kinds(_ some: ArraySlice<Kind>) -> some View {
+    private func kinds(_ part: ArraySlice<Kind>) -> some View {
         Wrap(gap: Theme.Space.s) {
-            ForEach(some) { k in FilterPill(name: k.name, isOn: k == kind, mark: mark) { kind = k } }
+            ForEach(part) { k in FilterPill(name: k.name, isOn: k == kind, mark: mark) { kind = k } }
         }
     }
 
