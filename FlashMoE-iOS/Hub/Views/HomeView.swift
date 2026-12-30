@@ -314,13 +314,13 @@ struct HomeView: View {
         }
         guard standing == .asking else {
             let fix = standing == .stopped ? Fixes.fix(for: c) : nil
-            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.shownTitle, line: said ?? Inbox.plain(String(c.lastWords.prefix(300))), dot: standing.dot,
+            return HomeRow(symbol: Inbox.symbol(for: c.title), title: c.shownTitle, line: said ?? Inbox.plain(String(c.lastWords.prefix(300))), time: c.updatedAt, dot: standing.dot,
                            act: fix.map { f in HomeRow.Act(word: f.word.count <= 12 ? f.word : "Open", main: true) { if f.word.count <= 12 { f.run() }; look() } }, open: look)
         }
         // what it wants to do is said in full before there's a yes to tap; else the chat shows it
         let what = runner.approvalRequest.flatMap { Inbox.details($0.argumentsJSON) } ?? ""
         let fits = what.count <= 28
-        return HomeRow(symbol: Inbox.symbol(for: c.title), title: said ?? c.title, line: fits && !what.isEmpty ? what : c.title, dot: standing.dot,
+        return HomeRow(symbol: Inbox.symbol(for: c.title), title: said ?? c.title, line: fits && !what.isEmpty ? what : c.title, time: c.updatedAt, dot: standing.dot,
                        act: HomeRow.Act(word: fits ? now.yes(c) : "Look", main: true) { if fits { yes(c) } else { look() } }, open: look)
     }
 

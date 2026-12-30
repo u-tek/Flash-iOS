@@ -15,6 +15,8 @@ struct HubChatView: View {
 
     @State private var showModelPicker = false
     @State private var showRegenPicker = false
+    /// the reply another model writes again
+    @State private var rewriting: UUID?
     @State private var regenModel: ModelRef?
     @State private var preview: ArtifactContent?
     /// the reply something is asked about beside the chat
@@ -120,9 +122,9 @@ struct HubChatView: View {
         }
         .sheet(isPresented: $showRegenPicker) { ModelsSheet(selection: $regenModel).environment(\.isSealed, isSealed) }
         .onChange(of: regenModel) { _, ref in
-            guard let ref else { return }
+            guard let ref, let reply = rewriting else { return }
             regenModel = nil
-            runner.regenerate(conversationId, with: ref)
+            rewrite(reply, with: ref)
         }
         .modifier(OpenedLarge(content: $preview, chat: conversationId, ask: ask, hasRoom: room && widget == nil))
         .onChange(of: shelf.site(of: conversationId)?.at) { _, at in
@@ -154,7 +156,7 @@ struct HubChatView: View {
             if a.version == 0 { a.mode = .chat }
             a.modes = modes
             if !a.modes.contains(a.mode) { a.mode = .chat }
-            a.placeholder = widget != nil || profile != nil ? "Change anything" : (conversation?.messages.isEmpty ?? true) ? nil : "Ask a follow-up"
+            a.placeholder = widget != nil || profile != nil ? "Change anything" : nil
             a.attachments += router.takeAttachments(for: conversationId)
             a.chat = conversationId
             a.actions = { widget == nil ? [] : widgetActions }
@@ -220,6 +222,7 @@ struct HubChatView: View {
                 let isNewest = newest.values.contains(m.id)
                 let checks = isActive && last ? ReplyChecks() : looksInto(i, msgs, asked)
                 let hasButtons = m.role == .user ? isLast : i == closes
+                let rewrites = !running && (last || m.role == .assistant && hasButtons && widget == nil && profile == nil)
                 // the others stand still while words come in for one
                 Settled(key: Row(place: i, message: m, results: results, sources: sources, asked: asked, streaming: isActive && last,
                                  last: last, hasButtons: hasButtons, running: running, room: room, isNewest: isNewest || m.id == newestProfile, fix: last ? fix?.word : nil, stop: stop)) {
@@ -234,8 +237,8 @@ struct HubChatView: View {
                             onPreview: { lang, code in
                                 preview = ArtifactContent(title: InReply.name(lang, code) ?? title(for: lang, code: code), language: lang, code: code)
                             },
-                            onRegenerate: last && !running ? { runner.regenerate(conversationId) } : nil,
-                            onRegenerateWith: last && !running && m.role == .assistant ? { showRegenPicker = true } : nil,
+                            onRegenerate: rewrites ? { rewrite(m.id) } : nil,
+                            onRegenerateWith: rewrites && m.role == .assistant ? { rewriting = m.id; showRegenPicker = true } : nil,
                             onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
                             onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { askAside(m.id) } : nil,
@@ -367,6 +370,15 @@ struct HubChatView: View {
         router.pending = .chat(id)
     }
 
+    /// Writes a reply again. With more after it that happens in a new chat, so nothing here is lost.
+    private func rewrite(_ reply: UUID, with model: ModelRef? = nil) {
+        guard let msgs = conversation?.messages, let i = msgs.firstIndex(where: { $0.id == reply }) else { return }
+        if !msgs[i...].contains(where: { $0.role == .user && $0.id != reply }) { runner.regenerate(conversationId, with: model); return }
+        guard let id = store.branch(conversationId, at: i) else { return }
+        runner.regenerate(id, with: model)
+        router.pending = .chat(id)
+    }
+
     private func branch(at i: Int) {
         if let id = store.branch(conversationId, at: i) { router.pending = .chat(id) }
     }
@@ -400,7 +412,6 @@ struct HubChatView: View {
             SiteTalk.tell(text, atts, ask, site: site)
             return
         }
-        ask.placeholder = widget == nil && profile == nil ? "Ask a follow-up" : "Change anything"
         stage.takeCursorOut()
         stage.sent()
         router.lastInteraction = Date()

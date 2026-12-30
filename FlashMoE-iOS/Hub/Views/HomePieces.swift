@@ -12,6 +12,8 @@ struct HomeRow: View {
     let symbol: String
     let title: String
     let line: String
+    /// a chat's last word, as in the list of chats
+    var time: Date?
     var dot: Color?
     /// how far it is, for work that's going on
     var progress: Double?
@@ -29,23 +31,26 @@ struct HomeRow: View {
         HStack(spacing: Theme.Space.m) {
             Button(action: open) {
                 HStack(spacing: Theme.Space.m + 3) {
-                    ListTile(symbol: symbol, strong: dot != nil)
+                    ListTile(symbol: symbol, strong: dot != nil, round: time != nil)
                         .overlay { if let progress { StateRing(progress: progress) } }
                         .overlay(alignment: .topTrailing) {
                             if let dot {
                                 Circle().fill(dot).frame(width: 12, height: 12)
                                     .overlay { Circle().stroke(Theme.Palette.background, lineWidth: 3) }
-                                    .offset(x: 4, y: -4)
+                                    .offset(x: time == nil ? 4 : 0, y: time == nil ? -4 : 0)
                             }
                         }
                     VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                        Text(title).font(Theme.Typography.rowTitle.weight(dot == nil ? .medium : .semibold)).foregroundStyle(Theme.Palette.text)
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                            Text(title).font(Theme.Typography.rowTitle.weight(dot == nil ? .medium : .semibold)).foregroundStyle(Theme.Palette.text)
+                            Spacer(minLength: 0)
+                            if let time { Text(Inbox.when(time)).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textTertiary).fixedSize() }
+                        }
                         Text(line).font(Theme.Typography.line).monospacedDigit()
                             .foregroundStyle(dot == nil ? Theme.Palette.textSecondary : Theme.Palette.text)
                             .contentTransition(.numericText())
                     }
                     .lineLimit(1)
-                    Spacer(minLength: 0)
                 }
                 .padding(.vertical, Theme.Space.m)
                 .contentShape(Rectangle())
