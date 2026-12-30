@@ -37,7 +37,7 @@ enum LearnLook {
 
 // MARK: - her, on her own
 
-/// The drop, for a tile and the rail. In the colour of whoever teaches.
+/// The drop, in the colour of whoever teaches, where a language is chosen.
 struct LearnMark: View {
     var side: CGFloat = 28
     var pack: LanguagePack? = LearnStore.shared.pack

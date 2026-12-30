@@ -20,7 +20,7 @@ extension View {
         self.padding(padding).background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// The bubble around a message you sent (style from Settings → Appearance).
+    /// The bubble around a message you sent (style from Settings → Look).
     func userBubble() -> some View {
         modifier(UserBubbleStyle())
     }
@@ -409,7 +409,7 @@ struct StatusLine: View {
     }
 }
 
-/// A site's icon (or a book for the offline library).
+/// A site's icon (or a book for the offline ones).
 struct Favicon: View {
     let domain: String
     var offline = false
@@ -1140,7 +1140,7 @@ struct PillButtonStyle: ButtonStyle {
             .lineLimit(1).fixedSize()
             .foregroundStyle(configuration.role == .destructive ? Theme.Palette.danger : main ? Theme.Palette.onProminent : Theme.Palette.text)
             .padding(.horizontal, Theme.Space.xl + 1)
-            .frame(height: Theme.Size.iconButton)
+            .frame(minHeight: Theme.Size.iconButton)
             .background(main ? Theme.Palette.prominent : Theme.Palette.selected, in: Pill())
             .opacity(configuration.isPressed ? 0.8 : 1)
             .contentShape(Pill())

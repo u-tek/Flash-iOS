@@ -294,7 +294,7 @@ private struct LoadingFill: View {
 // MARK: - iPhone Duo unfolded
 
 /// Bigger type on the Duo's inner screen: the phone's text size, two steps up (Settings →
-/// Appearance → Text size still moves both). Without it the big screen reads like a
+/// Look → Text size still moves both). Without it the big screen reads like a
 /// zoomed-out phone.
 struct UnfoldedScale: ViewModifier {
     var on = true

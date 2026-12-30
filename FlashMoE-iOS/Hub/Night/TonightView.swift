@@ -172,7 +172,7 @@ struct TonightView: View {
                 facts[j.id] = Fact(line: s.missing ?? s.seconds.map { "\(s.all) messages, \(NightPlan.length($0))" } ?? Self.noModel, seconds: s.seconds)
                 continue
             case .exam(let id):
-                guard let r = ExamStore.shared.round(id) else { facts[j.id] = Fact(line: "This exam was deleted"); continue }
+                guard let r = ExamStore.shared.round(id) else { facts[j.id] = Fact(line: "This test was deleted"); continue }
                 kind = "\(r.pairs.count * 2 - r.answers) answers"
             }
             if let s = tonight.seconds(j) { facts[j.id] = Fact(line: "\(kind), \(NightPlan.length(s))", seconds: s) }

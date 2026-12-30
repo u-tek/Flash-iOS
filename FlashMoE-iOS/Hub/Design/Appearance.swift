@@ -1,5 +1,5 @@
 /*
- * Appearance.swift — the look choices in Settings → App (the glow's
+ * Appearance.swift — the look choices in Settings → Look (the glow's
  * colour, light/dark, text size, font, message style, spacing). Theme reads these, so
  * every screen follows a change at once; the defaults are the designed look.
  */
@@ -190,6 +190,7 @@ struct InkSwitch: ToggleStyle {
                             .shadow(color: .black.opacity(configuration.isOn ? 0 : 0.18), radius: 2, y: 1)
                     }
             }
+            .frame(minHeight: labels == .hidden ? Theme.Size.iconButton : nil)   // on its own it's all there is to tap
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

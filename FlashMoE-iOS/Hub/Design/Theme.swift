@@ -61,7 +61,7 @@ enum Theme {
         static let textTertiary = Color(light: 0x5A6172, dark: 0x929296)
 
         // MARK: roles
-        /// your messages when Settings → Appearance → Messages is Bubble
+        /// your messages when Settings → Look → Your messages is Bubble
         static var userBubble: Color { surface }
         /// a selected chip or row
         static let selected = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.13))
@@ -232,7 +232,7 @@ enum Theme {
         static var dot: CGFloat { 15 * Skin.shared.space }
         /// the ask box's distance from the screen's sides
         static var askBox: CGFloat { 12 * Skin.shared.space }
-        /// gap between messages in a chat (Settings → Appearance → Compact)
+        /// gap between messages in a chat (Settings → Look → Compact spacing)
         static var message: CGFloat { (Appearance.shared.compact ? 12 : 20) * Skin.shared.space }
         /// between one question and the next
         static var turn: CGFloat { 40 * Skin.shared.space }

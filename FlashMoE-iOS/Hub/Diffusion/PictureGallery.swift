@@ -26,7 +26,7 @@ struct PictureGallery<Actions: View>: View {
     @State private var middle: UUID?
     @State private var scrolled: CGFloat = 0
     @State private var width: CGFloat = 1
-    /// the Duo partly folded: as many on each side
+    /// the open Duo: as many on each side
     @State private var split: Fold.Columns?
 
     private static var gap: CGFloat { 3 }

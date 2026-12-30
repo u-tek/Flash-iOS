@@ -10,7 +10,6 @@ import SwiftUI
 struct LearnAboutView: View {
     @State private var desk = LearnDesk.shared
     @State private var store = LearnStore.shared
-    @State private var pc = PCLink.shared
     @State private var asking = false
     @State private var authors = ""
     @Environment(\.openURL) private var openURL
@@ -93,7 +92,7 @@ struct LearnAboutView: View {
         let picked = store.choices.model
         PickRow(title: "Automatic", isOn: picked == nil) { choose(nil) }
         ForEach(LearnMind.choices, id: \.self) { m in
-            PickRow(title: ModelTitle.short(providers.label(m)), detail: pc.isPC(m.providerId) ? pc.pc?.name ?? "PC" : JournalMind.isPrivate(m) ? nil : providers.provider(m.providerId)?.name, isOn: m == picked) { choose(m) }
+            PickRow(title: ModelTitle.short(providers.label(m)), place: ModelPlace(m, providers), isOn: m == picked) { choose(m) }
         }
     }
     private func choose(_ m: ModelRef?) { store.choose(model: m); desk.newModel() }

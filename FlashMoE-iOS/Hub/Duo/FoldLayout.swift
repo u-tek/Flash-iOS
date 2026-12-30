@@ -209,8 +209,9 @@ private struct FoldHalves: Layout {
 
 // MARK: - a grid
 
-/// A LazyVGrid with as many columns on one side of the fold as on the other, all as wide. `least`
-/// is the narrowest a column gets then; `count` is how many there are flat, when that's fixed.
+/// A LazyVGrid with as many columns on one side of the fold as on the other, all as wide, also on
+/// the open phone when it lies flat. `least` is the narrowest a column gets then; `count` is how many
+/// there are without a fold, when that's fixed.
 struct FoldGrid<Content: View>: View {
     private let columns: [GridItem]
     private let least: CGFloat
@@ -240,7 +241,7 @@ struct FoldGrid<Content: View>: View {
         LazyVGrid(columns: split.map { $0.items(gap: gap, as: columns.first?.alignment) } ?? columns, alignment: alignment, spacing: rows) { content }
             .padding(.leading, split?.leading ?? 0)
             .padding(.trailing, split?.trailing ?? 0)
-            .fromFold(Fold.Columns?.self, { [least, count, gap] own, size in
+            .fromFold(Fold.Columns?.self, flat: true, { [least, count, gap] own, size in
                 own.columns(across: CGRect(origin: .zero, size: size), least: least, count: count, gap: gap)
             }, to: { split = $0; parted($0) })
             .movesWithFold(split)

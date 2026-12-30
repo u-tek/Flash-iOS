@@ -135,7 +135,7 @@ struct AskChip: Identifiable {
 final class AskStage {
     static let shared = AskStage()
 
-    /// where Search looks (web, news, offline library…), the same everywhere
+    /// where Search looks (web, news, offline books…), the same everywhere
     var focus: AnswerFocus = .web
     /// the room pages keep free at the bottom for the box
     var height: CGFloat = 84

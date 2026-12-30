@@ -57,7 +57,7 @@ struct AnswerSource: Identifiable, Hashable {
     var url: String
     var snippet: String
     var read = false
-    /// Shown in place of the web site's name (the offline library's title).
+    /// Shown in place of the web site's name (the offline book's title).
     var label: String? = nil
     /// The words on the page that back what it was cited for.
     var quote: String? = nil
@@ -545,7 +545,7 @@ final class AnswerSession {
         }.value
     }
 
-    // MARK: Offline library
+    // MARK: Offline books
 
     /// Articles from the offline libraries: phrases of the question looked up as titles,
     /// or, when none match, titles the model suggests. Only the paragraphs that best
