@@ -117,7 +117,6 @@ struct HomeView: View {
             }
         }
         .environment(\.pageSpace, pages)
-        .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay(alignment: .bottom) { FloatingBar() }
         .background { TouchSayCatcher().frame(width: 0, height: 0).accessibilityHidden(true) }

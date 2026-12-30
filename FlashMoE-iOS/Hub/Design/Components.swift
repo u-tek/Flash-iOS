@@ -194,7 +194,6 @@ struct StateRing: View {
     var progress: Double?
     var color = Theme.Palette.working
     var round = false
-    @Environment(\.listMoves) private var moves
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let side = Theme.Size.tile + 8
@@ -207,7 +206,7 @@ struct StateRing: View {
                 shape.trim(from: 0, to: max(0.02, min(1, progress)))
                     .stroke(color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
                     .animation(.smooth(duration: 0.5), value: progress)
-            } else if moves, !reduceMotion {
+            } else if !reduceMotion {
                 Turning(color: color).mask { shape.stroke(lineWidth: 2.4) }
             } else {
                 shape.stroke(color.opacity(0.7), lineWidth: 2.4)
@@ -1310,8 +1309,6 @@ private struct BezelRailHost<R: View>: ViewModifier {
         .onGeometryChange(for: Bool.self) { $0.isDuoCover } action: { cover in
             slot.columnTop = cover ? 292 : nil
         }
-        .onChange(of: slot.columnTop != nil && slot.onScreen, initial: true) { _, taken in HeatWatch.shared.columnTaken = taken }
-        .onDisappear { HeatWatch.shared.columnTaken = false }
         .overlay {
             // below the top bar (it slides under it like the rows do), to the display edge
             // at the sides and bottom

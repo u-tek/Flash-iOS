@@ -1,6 +1,6 @@
 /*
  * InboxState.swift — what the list of chats is showing and in the middle of: a search, what's
- * folded open, a row that's swiped open, a chat being put off, what can be undone. The panel
+ * folded open, a chat being put off, what can be undone. The menu
  * (phones, the Duo's cover) and the list beside a page (Duo unfolded) share one.
  * The order of the chats is in HubKit's Inbox; how it looks is in Hub/Views/ChatRows.swift.
  */
@@ -10,22 +10,11 @@ import HubKit
 
 /// What can be done with a chat from its row.
 enum InboxAct {
-    case later, archive, putBack, delete, pin, unpin
+    case archive, putBack, delete, pin, unpin
 
-    var name: String {
-        switch self {
-        case .later: "Later"
-        case .archive: "Archive"
-        case .putBack: "Put back"
-        case .delete: "Delete"
-        case .pin: "Pin"
-        case .unpin: "Unpin"
-        }
-    }
     /// after it's happened, next to Undo; nil: nothing to undo
     var past: String? {
         switch self {
-        case .later: "Put off"
         case .archive: "Archived"
         case .putBack: "Put back"
         case .delete: "Deleted"
@@ -37,10 +26,6 @@ enum InboxAct {
 @MainActor
 @Observable
 final class InboxState {
-    struct OpenRow: Equatable {
-        var id: UUID
-        var side: HorizontalEdge
-    }
     struct Undo: Identifiable {
         let id = UUID()
         let word: String
@@ -56,7 +41,6 @@ final class InboxState {
     private var hits: (words: String, parts: [UUID: Said]) = ("", [:])
     private struct Said { var message: UUID; var part: String }
     @ObservationIgnored private var looking: Task<Void, Never>?
-    var openRow: OpenRow?
     /// a chat that's waiting for the moment it should be back
     var picking: UUID?
     var renaming: Conversation?
@@ -186,16 +170,9 @@ final class InboxState {
 
     // MARK: doing something with a chat
 
-    /// The two behind a swipe to the left; the second is also what a full swipe does.
-    func acts(_ e: InboxEntry) -> (quiet: InboxAct, main: InboxAct) { (.delete, Inbox.box(e) == .chats ? .archive : .putBack) }
-    /// The one behind a swipe to the right.
-    func pinAct(_ e: InboxEntry) -> InboxAct? { Inbox.box(e) == .chats ? (e.pinned ? .unpin : .pin) : nil }
-
     func perform(_ act: InboxAct, on id: UUID) {
-        openRow = nil
         guard let was = store.conversation(id) else { return }
         switch act {
-        case .later: picking = id; return
         case .pin, .unpin: store.update(id, touch: false) { $0.pinned = act == .pin }
         case .archive:
             if runner.activeConversation == id, runner.approvalRequest != nil { runner.answerApproval(false) }
@@ -259,24 +236,6 @@ final class InboxState {
 }
 
 // MARK: - words
-
-extension InboxGroup.Heading {
-    /// "Now", "Today", "December", "November 2025"; nil for a list without headings.
-    var name: String? {
-        switch self {
-        case .now: "Now"
-        case .pinned: "Pinned"
-        case .today: "Today"
-        case .yesterday: "Yesterday"
-        case .thisWeek: "This week"
-        case .month(let y, let m):
-            Calendar.current.date(from: DateComponents(year: y, month: m)).map {
-                y == Calendar.current.component(.year, from: .now) ? $0.formatted(.dateTime.month(.wide)) : $0.formatted(.dateTime.month(.wide).year())
-            }
-        case .plain: nil
-        }
-    }
-}
 
 extension SnoozeChoice {
     var name: String {

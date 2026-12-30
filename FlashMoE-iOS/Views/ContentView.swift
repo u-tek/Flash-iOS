@@ -89,28 +89,23 @@ struct ContentView: View {
         .background { if wide { Theme.Palette.background.ignoresSafeArea() } }
         .modifier(UnfoldedScale(on: wide))   // big screen, bigger type
         .overlay { CoverStatus(enabled: !wide) }
-        .overlay { CoverThermometer(enabled: !wide) }
         .onGeometryChange(for: CGSize.self) { CGSize(width: $0.safeAreaInsets.trailing, height: $0.safeAreaInsets.top) } action: { corner = $0 }
         .tint(Theme.Palette.accent)
         .background(WideScreenTraits())
     }
 
-    /// The unfolded phone keeps a column on the right for its clock: the rail goes in there, under it.
-    private var clockAbove: Bool { corner.width >= BezelRail<EmptyView>.width }
-    /// Kept between the page and that column. A page that touches it would spread under the rail.
-    private static let railGap: CGFloat = 4
+    /// The unfolded phone keeps a column on the right for its clock, and the rail is that column. Without
+    /// one it takes its own room; a little is always kept, or the page would spread under it.
+    private var railRoom: CGFloat { max(4, NavRail.width - corner.width) }
     /// From the page's edge to the screen's.
-    private var railReach: CGFloat { clockAbove ? corner.width + Self.railGap : BezelRail<EmptyView>.width }
+    private var railReach: CGFloat { corner.width + railRoom }
 
-    /// iPhone Duo unfolded: the rail on the screen's right edge, part of the bezel.
     private var rail: some View {
-        NavRail(onNewChat: { router.newChat() }, hasSide: roomForSide, sideOpen: $sideOpen,
-                clock: clockAbove ? max(0, Theme.Size.clockColumn - corner.height) : nil)
-            .frame(width: railReach, alignment: .trailing)
+        NavRail(hasSide: roomForSide, sideOpen: $sideOpen, clock: corner.width > 70 ? max(0, Theme.Size.clockColumn - corner.height) : 0)
             .overlay { dim }
-            .frame(width: clockAbove ? Self.railGap : railReach, alignment: .leading)   // the rest is outside the safe area
+            .ignoresSafeArea(edges: .trailing)
+            .frame(width: railRoom)
             .layoutPriority(1)
-            .ignoresSafeArea(edges: clockAbove ? [] : .trailing)
             .transition(.move(edge: .trailing))
     }
 

@@ -3,12 +3,12 @@
  *
  * At rest it's one line: + | the question | microphone | one button (voice while it's empty, send
  * once there's text, stop while it runs). With the cursor in it the words get a line of their own
- * and the modes come out beside +. + opens the tray of photos and files in the box itself, and so
- * does a swipe up; a swipe sideways goes to the chat before or after. While you dictate, + becomes
- * cancel and the microphone done. What's sent while it runs waits in rows over the question.
+ * and the modes come out beside +. + opens the tray of photos and files in the box itself. While
+ * you dictate, + becomes cancel and the microphone done. What's sent while it runs waits in rows
+ * over the question.
  * There is one for the whole app, drawn over the pages: what it shows and does comes from the page
- * on top (AskStage). What it opens into is in AskPieces, the chats beside in ChatWalk. Colours,
- * sizes and motion come from Theme, the light from AskLight.
+ * on top (AskStage). What it opens into is in AskPieces. Colours, sizes and motion
+ * come from Theme, the light from AskLight.
  */
 
 import SwiftUI
@@ -22,7 +22,6 @@ struct AskBar: View {
     @Environment(ChatRunner.self) private var runner
     @Environment(\.scenePhase) private var scenePhase
     @State private var stage = AskStage.shared
-    @State private var walk = ChatWalk.shared
     @State private var look = Appearance.shared
     @State private var boxHeight: CGFloat = 54
     @State private var gap: CGFloat = 0
@@ -75,13 +74,6 @@ struct AskBar: View {
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
-                        if let name = walk.name {
-                            Text(name).font(Theme.Typography.line.weight(.semibold)).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                                .padding(.horizontal, Theme.Space.xl).frame(height: 40)
-                                .glassPane(20)
-                                .frame(maxWidth: .infinity)
-                                .opacity(walk.part)
-                        }
                         if let t = stage.toast, let undo = stage.undo {
                             Toast(word: t) { stage.hush(); undo() }.frame(maxWidth: .infinity)
                         } else if let t = stage.toast {
@@ -100,7 +92,6 @@ struct AskBar: View {
                             AskChips(all: chips).transition(.opacity.combined(with: .offset(y: Theme.Space.l)))
                         }
                         AskBox(ask: ask, typing: $typing, onStop: { stopped = true })
-                            .modifier(Walks(isOn: canWalk, lifts: !stage.menuOpen && !typing && !dictation.isOn(ask)))
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stage.boxFrame = $0 }
                             .opacity(shown ? 1 : 0)
@@ -167,13 +158,6 @@ struct AskBar: View {
             .animation(Theme.Motion.pop, value: ids)
             .animation(Theme.Motion.quick, value: ask.attachments.count)
             .animation(Theme.Motion.quick, value: ask.waiting().map(\.id))
-    }
-
-    /// Between Home and the chats, with nothing in the box that would be left behind.
-    private var canWalk: Bool {
-        guard router.path.count <= 1, ask.isEmpty, ask.mode == ask.baseMode, !typing, !stage.menuOpen, !dictation.isOn(ask) else { return false }
-        if case .chat? = page { return true }
-        return page == nil
     }
 
     /// The page fading out under the box, and the light.
