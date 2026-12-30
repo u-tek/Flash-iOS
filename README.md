@@ -24,7 +24,7 @@ from. Everything was written and shipped from Linux, **without a Mac or Xcode**.
 | Newest build on TestFlight | **1085** (commit `d9931fb`), out since 29 December, from [u-tek/Flash-iOS](https://github.com/u-tek/Flash-iOS) |
 | Newest code | **`main` here**; finished features are gathered on a branch until they compile, then go to `main` |
 | Does `main` compile? | Yes: `61495af` (build 1085 is that and notes), with Xcode 27 |
-| Logic tests | 1,330 pass on Linux, 3 are skipped |
+| Logic tests | 1,333 pass on Linux, 3 are skipped |
 | PC app | 1.9, on Flash-iOS's [pc-app release](https://github.com/u-tek/Flash-iOS/releases/tag/pc-app) |
 
 **In build 1076 to 1085, and nobody has reported back on it:**
@@ -176,10 +176,6 @@ what the engines did, never what was written. For a crash report: `tools/ci/cras
 for its addresses: `FlashMoE-dSYMs.zip` from that build's release, then
 `llvm-symbolizer --obj=<the dSYM's binary> --demangle --inlines 0x1000<offset>`.
 
-**`libBNNS` or `MPSGraph` in the report, while a voice speaks:** that's Kokoro. FluidAudio warns that no way of running it on iOS 26.4 and later is known to be safe in long
-sessions ([#889](https://github.com/FluidInference/FluidAudio/issues/889)); 0.18.7, which the app uses, has the fix for the likely cause. Phonon is the app's own choice, Kokoro only runs when
-it's picked, or for a companion's voice note while Phonon isn't ready.
-
 ## Checking without a Mac
 
 A compile on GitHub costs 10 minutes and a place in the queue, so find what you can first. All of these are in
@@ -187,7 +183,7 @@ A compile on GitHub costs 10 minutes and a place in the queue, so find what you 
 
 | | What it does | Takes |
 |---|---|---|
-| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,330 pass, 3 are skipped | 1 min, then 15 s |
+| `hubkit_linux.sh [--filter Companion]` | HubKit's tests, all but those that need Apple's networking. 1,333 pass, 3 are skipped | 1 min, then 15 s |
 | `hubkit_types.sh` | type-checks all of HubKit. One line is always there: `URLSession` has no member `bytes` | 30 s |
 | `voice.sh <mlx-swift> <model> [golden]` | builds `VoiceEngine` here and compares it with the original on the real model (`tools/voice/golden.py`) | 30 min the first time, then 10 |
 | `all.sh [last good commit]` | eleven checks that read the app's code as text | 5 s |
@@ -199,7 +195,7 @@ The first two need Swift 6.2: the `swift:6.2` Docker image, or `SWIFT_BIN=/path/
 image's layers can be fetched with `curl` from `registry-1.docker.io` and unpacked.)
 
 `all.sh` guesses, so it also names things that are fine. **Look at what's new compared with before your change.** What
-it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves` and `widths`, 28 `twice in` lines, no `type twice`, no `no SwiftUI
+it says when all is well: `observed: 0`, `empties: 0`, nothing under `leaves` and `widths`, 24 `twice in` lines, no `type twice`, no `no SwiftUI
 import`. `members`, `names`, `enums`, `once` and `assigned` always have a list.
 
 | Check | Finds |
@@ -239,7 +235,6 @@ FlashMoE-iOS/          the app (project.yml is the project: XcodeGen makes the X
   ComfyKit/            ComfyUI's server, in Swift
   ComfyEngine/         ComfyUI's model nodes on MLX: Z-Image, MOSS-Image, FLUX.2 klein; the music engine
   VoiceEngine/         ZONOS3-Mini on MLX, the lively voice
-  DiffusionKit/        Apple's Core ML Stable Diffusion
   ZimKit/              reads offline Wikipedia (.zim)
   Shared/ StatusWidget/  widgets, Live Activity, Dynamic Island
 metal_infer/           the app's own engine: Metal, experts from storage (infer.m, shaders.metal, qwen4_*.inc)
@@ -289,13 +284,13 @@ New files under the app's folders are picked up by themselves; a new top-level f
 
 | Engine | Runs | Notes |
 |---|---|---|
-| **Own engine** (`metal_infer`) | Qwen4 35B, Qwen3.5 35B | Core in memory, experts from storage; keeps the most used ones, up to 2 GB (`expert_ram.inc`). Qwen4's 11.5 GB n-gram table is only looked up in its file |
+| **Own engine** (`metal_infer`) | Qwen4 35B | Core in memory, experts from storage; keeps the most used ones, up to 2 GB (`expert_ram.inc`). Qwen4's 11.5 GB n-gram table is only looked up in its file |
 | **Forge** (`ForgeEngine`) | Qwen4 35B **Fast**, 28.8 GB, 2.75 bits | iOS 27 and A20 Pro. Neural Engine and GPU share the work, and a small model guesses ahead. Takes photos, which the regular one doesn't. Pinned to one commit of `anemll/Qwen4-35B-A3B-CoreAI-ANE` |
 | **llama.cpp** b13361 | any GGUF | Own build, for Dory's loops (`tools/llama/dory2-b13361.patch`). Guesses ahead from the chat itself |
 | **MLX** 0.33 | any MLX folder | Also learns the owner's way of writing (LoRA, `MLXTrainer.swift`) |
 | **ComfyEngine** | Z-Image Turbo, MOSS-Image, FLUX.2 klein | Checked against ComfyUI's own code. ComfyUI's real web app runs on the phone on top of it |
 | **VoiceEngine** | ZONOS3-Mini (1.12 GB, about 1.6 GB of memory) | A port of Zyphra's own MLX version. On the GPU, so not in the background; Phonon speaks then, when there's no room beside the chat's model, and for ten minutes when it's slower than 0.6 of what's heard |
-| **Apple** | Apple Intelligence, Core ML Stable Diffusion | |
+| **Apple** | Apple Intelligence | |
 
 - **The recommended list** is `Models/SuggestedModels.swift`; the screens follow it. A pick names one exact file, its size and how it uses memory, so
   the fit badges are right. Published scores are in `HubKit/ModelScores.swift`.
@@ -581,7 +576,7 @@ look before deleting any, `wip/qwen-image` isn't merged.
 | | |
 |---|---|
 | [docs/BUILD_NOTES.md](docs/BUILD_NOTES.md) | What every build brought, 1029 to 1085 |
-| [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup. Its section on using the app is from the first builds |
+| [docs/IPHONE_DUO.md](docs/IPHONE_DUO.md) | One-time Apple and GitHub setup |
 | [docs/design/round12](docs/design/round12) | The last design round: a playable sketch, its plan, where every setting went |
 | [tools/qwen4/README.md](tools/qwen4/README.md) | How Qwen4 was converted and checked |
 | [docs/FLASH_MOE_ENGINE.md](docs/FLASH_MOE_ENGINE.md) | The engine this grew out of: a 397B model on a MacBook, and 58 experiments on what's fast |
