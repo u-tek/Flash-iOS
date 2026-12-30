@@ -16,6 +16,9 @@ import HubKit
 final class AskModel {
     var text = ""
     var attachments: [Attachment] = []
+    /// the message in the chat that's being written again, and what the box had in it before
+    var editing: UUID?
+    @ObservationIgnored var wasTyped = ""
     var mode: AskMode = .search
     /// what can be done with the question; the first is the page's normal one, unless `first` says another
     var modes: [AskMode] = [.search, .chat, .research, .image]
