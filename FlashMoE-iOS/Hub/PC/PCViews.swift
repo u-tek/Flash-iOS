@@ -1,6 +1,6 @@
 /*
- * PCViews.swift — what the PC does for the phone, as rows (ComputersPage and the model picker), how
- * fast it is beside the phone, and the question before pairing.
+ * PCViews.swift — what the PC does for the phone, as rows (ComputersPage), how fast it is beside the
+ * phone, and the question before pairing.
  */
 
 import HubKit
@@ -22,11 +22,9 @@ struct PCSpeeds: View {
     }
 }
 
-/// What your PC does for the phone: on its page, and under the phone's own models.
+/// What your PC does for the phone.
 struct PCRows: View {
     let pair: () -> Void
-    /// Not in a sheet: rows can lead to pages.
-    var goes = true
     @State private var link = PCLink.shared
     @Environment(ProviderStore.self) private var providers
     static let download = URL(string: "https://github.com/u-tek/Flash-iOS/releases/download/pc-app/FlashMoE-PC.exe")!
@@ -49,7 +47,7 @@ struct PCRows: View {
                 ForEach(standIns, id: \.self) { Text(ModelTitle.short(providers.label($0))).tag(Optional($0)) }
             }
             .setting("model.pc.off")
-            if goes { GoRow(title: "Screen") { HubServices.shared.router.push(.pcScreen) }.setting("model.pc.screen") }
+            GoRow(title: "Screen") { HubServices.shared.router.push(.pcScreen) }.setting("model.pc.screen")
         }
     }
 

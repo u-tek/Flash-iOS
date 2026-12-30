@@ -335,11 +335,10 @@ struct PickerRow<Value: Hashable, Choices: View>: View {
     }
 }
 
-/// One of a list that can be picked, with where it is or a dot for what it is.
+/// One of a list that can be picked, with where it is.
 struct PickRow: View {
     let title: String
     var detail: String? = nil
-    var dot: Color? = nil
     var place: ModelPlace? = nil
     let isOn: Bool
     let action: () -> Void
@@ -347,7 +346,7 @@ struct PickRow: View {
     var body: some View {
         Button { Feel.tick(); withAnimation(Theme.Motion.quick) { action() } } label: {
             HStack(spacing: Theme.Space.m) {
-                if let place { place.mark } else if let dot { GlowDot(color: dot, size: 7) }
+                if let place { place.mark }
                 Text(title).foregroundStyle(Theme.Palette.text).fontWeight(isOn ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Theme.Space.m)
                 if let detail { Text(detail).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).monospacedDigit().lineLimit(1) }
