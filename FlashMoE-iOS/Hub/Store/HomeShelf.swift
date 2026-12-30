@@ -21,8 +21,6 @@ final class HomeShelf {
     private(set) var shot: UIImage?
     /// the picture that's being edited, as it is now
     private(set) var picture: Attachment?
-    /// which of the last seven days have something written, today last
-    private(set) var week: [Bool] = []
 
     private var phone = PhoneNow()
     @ObservationIgnored private var shotId: String?
@@ -50,10 +48,9 @@ final class HomeShelf {
             picture = u.session.current.picture
         }
         if JournalStore.isKept {
-            let j = JournalStore.shared, today = JournalCounts.day(Date()), c = Calendar.current
+            let j = JournalStore.shared, today = JournalCounts.day(Date())
             if j.isOpen {
                 p.journal = .init(days: j.days.count, wroteToday: j.days[today] != nil, halfway: j.draft.map { !$0.text.isEmpty || !$0.photos.isEmpty } ?? false)
-                week = (0..<7).reversed().map { n in c.date(byAdding: .day, value: -n, to: today).map { j.days[$0] != nil } ?? false }
             }
         }
         guard !Task.isCancelled else { return }
@@ -70,7 +67,7 @@ final class HomeShelf {
         if next != things { withAnimation(Theme.Motion.page) { things = next } }
     }
 
-    /// Gone until its thing is another one.
+    /// Hidden until its thing is another one.
     func putAway(_ t: NextThing) {
         gone = Array((gone + [t.id]).suffix(40))
         UserDefaults.standard.set(gone, forKey: Self.key)

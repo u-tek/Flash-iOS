@@ -109,7 +109,7 @@ final class InboxState {
             .map(\.entry).sorted { $0.updated > $1.updated }
     }
 
-    /// Put off, the next one to come back first; or put away.
+    /// Put off, the next one to come back first; or archived.
     func away(_ box: InboxBox, _ now: ChatsNow) -> [InboxEntry] {
         _ = tick
         return Inbox.groups(store.conversations.filter { !$0.isBlank && Self.isListed($0, now) }.map(now.entry), in: box).flatMap(\.entries)

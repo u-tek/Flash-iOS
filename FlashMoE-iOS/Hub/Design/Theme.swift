@@ -47,7 +47,6 @@ enum Theme {
         static let surfaceStrong = Color(light: (0x10121A, 0.09), dark: (0xFFFFFF, 0.12))
         /// Thin borders and dividers.
         static let hairline = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.09))
-        /// over a page that's been moved aside
         static let hairlineStrong = Color(light: (0x10121A, 0.14), dark: (0xFFFFFF, 0.15))
 
         // MARK: text
@@ -334,7 +333,7 @@ enum Theme {
         static var page: Animation { Skin.shared.spring(0.42, 0.88) }
         /// what unfolds or changes its height: comes to rest without going past
         static var pane: Animation { Skin.shared.spring(0.46, 1) }
-        /// a choice sliding to its place, a row under a swipe
+        /// a choice sliding to its place
         static var quick: Animation { Skin.shared.spring(0.34, 0.76) }
         /// a menu growing out of what was tapped
         static var pop: Animation { Skin.shared.spring(0.38, 0.74) }

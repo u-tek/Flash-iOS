@@ -1,6 +1,6 @@
 /*
  * ContentView.swift — Root: Home, with every other page opening over it (Navigation.swift)
- * and the panel under it (Panel.swift).
+ * and the menu over it (Panel.swift).
  */
 
 import SwiftUI
@@ -55,7 +55,6 @@ struct ContentView: View {
         return HStack(spacing: 0) {
             if showsSide {
                 SideChats(list: inbox)
-                    .overlay { dim }
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             if wide, roomForSide, sideOpen, let c = router.path.last?.companion {
@@ -102,7 +101,6 @@ struct ContentView: View {
 
     private var rail: some View {
         NavRail(hasSide: roomForSide, sideOpen: $sideOpen, clock: corner.width > 70 ? max(0, Theme.Size.clockColumn - corner.height) : 0)
-            .overlay { dim }
             .ignoresSafeArea(edges: .trailing)
             .frame(width: railRoom)
             .layoutPriority(1)
@@ -120,16 +118,6 @@ struct ContentView: View {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(240))
             if Date().timeIntervalSince(router.lastInteraction) > 90 { RoutineScheduler.catchUp() }
-        }
-    }
-
-    /// A tap beside the page closes the box's tray too.
-    @ViewBuilder private var dim: some View {
-        if stage.menuOpen {
-            Color.clear.ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { stage.menuOpen = false }
-                .accessibilityHidden(true)
         }
     }
 

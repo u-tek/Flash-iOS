@@ -206,6 +206,8 @@ extension ModelActivity {
 struct ModelTitle: View {
     let label: String
     let color: Color
+    /// in the dot's place, in its colour
+    var symbol: String? = nil
     /// marks a model that takes images (voice mode, where the camera depends on it)
     var images = false
     /// fills up while the phone loads a model
@@ -215,7 +217,8 @@ struct ModelTitle: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.s + 2) {
-                GlowDot(color: color, size: 7).animation(Theme.Glows.change, value: color)
+                if let symbol { Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(color) }
+                else { GlowDot(color: color, size: 7).animation(Theme.Glows.change, value: color) }
                 Text(ModelTitle.short(label)).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 200)

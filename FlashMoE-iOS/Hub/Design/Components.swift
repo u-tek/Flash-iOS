@@ -1380,7 +1380,7 @@ extension ButtonStyle where Self == WideButtonStyle {
     static var wideQuiet: WideButtonStyle { .init() }
 }
 
-/// The buttons behind a swiped row: 44 pt pills, ink for the main one.
+/// Buttons with a word on them: 44 pt pills, ink for the main one.
 struct PillButtonStyle: ButtonStyle {
     var main = false
     func makeBody(configuration: Configuration) -> some View {
