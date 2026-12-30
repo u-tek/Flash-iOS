@@ -237,6 +237,7 @@ private struct LearnByHandBoard: View {
                 Text(m).font(LearnLook.words(18)).foregroundStyle(Theme.Palette.textSecondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             hand
+            if it.sentence?.source != nil { MoreMenu { menu } }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.Space.l)

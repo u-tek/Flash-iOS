@@ -97,9 +97,10 @@ struct SiriPage: AppEntity {
 
 struct SiriPageQuery: EntityQuery {
     @MainActor private var all: [SiriPage] {
-        [SiriPage(id: SiriPage.newChat, name: "New chat")] + AppPlace.allCases.map { SiriPage(id: $0.rawValue, name: $0.name) }
-            + AppPlace.allCases.compactMap { p in p.was.map { SiriPage(id: SiriPage.was + p.rawValue, name: $0) } }
-            + (ProfileShelf.shared.current?.pages ?? []).map { SiriPage(id: SiriPage.made + $0.id, name: $0.title) }
+        let places = AppPlace.allCases.map { SiriPage(id: $0.rawValue, name: $0.name) }
+        let before = AppPlace.allCases.compactMap { p in p.was.map { SiriPage(id: SiriPage.was + p.rawValue, name: $0) } }
+        let made = (ProfileShelf.shared.current?.pages ?? []).map { SiriPage(id: SiriPage.made + $0.id, name: $0.title) }
+        return [SiriPage(id: SiriPage.newChat, name: "New chat")] + places + before + made
     }
     @MainActor func entities(for identifiers: [String]) async throws -> [SiriPage] { all.filter { identifiers.contains($0.id) } }
     @MainActor func suggestedEntities() async throws -> [SiriPage] { all }
