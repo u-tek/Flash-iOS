@@ -244,7 +244,6 @@ private struct LearnApartStage: View {
     let room: LearnApartRoom
     /// How far it was apart when a finger took hold of it.
     @State private var from: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
     private var desk: LearnDesk { .shared }
 
     private var q: Double {

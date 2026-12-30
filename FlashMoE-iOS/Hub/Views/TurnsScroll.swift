@@ -93,7 +93,7 @@ struct TurnsScroll<Turn: Identifiable, Row: View>: View {
             .onChange(of: Pose(size: sizeClass, fold: fold)) { old, new in goBack(proxy, turn: current, ifTurned: old.size == new.size) }
             .overlay(alignment: .trailing) {
                 if turns.count > 2 {
-                    // on the cover the clock, the buttons and the thermometer stand right beside
+                    // on the cover the clock and the buttons stand right beside
                     // them: there they come while the page moves, like a scroll bar
                     let shows = !cover || moves > 0
                     QuestionTicks(items: turns.map { ($0.id, question($0)) }, current: current) { id in
