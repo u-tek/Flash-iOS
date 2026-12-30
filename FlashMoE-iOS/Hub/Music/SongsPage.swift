@@ -68,10 +68,7 @@ struct SongsPage: View {
                 Button("Save") { shelf.rename(s.id, name) }
                 Button("Cancel", role: .cancel) {}
             }
-            .alert("Delete this song?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { s in
-                Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { shelf.delete(s.id) } }
-                Button("Cancel", role: .cancel) {}
-            }
+            .asksToDelete($deleting, name: \.title) { s in withAnimation(Theme.Motion.quick) { shelf.delete(s.id) } }
             .onAppear(perform: begin)
             .onChange(of: downloads.activeDownload?.status) { maker.prepare() }
             .onChange(of: maker.problem) { _, p in problem = p }

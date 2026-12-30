@@ -98,7 +98,7 @@ struct LibraryView: View {
         .modifier(AddsFiles(dir: Workspace.root, importing: $importing, naming: $naming, done: list))
         .pictureViewer($show, from: space)
         .fullScreenCover(item: $film) { v in VideoViewer(video: v, space: space) }
-        .deletesVideo($deletingVideo) { v in videos.delete(v) }
+        .asksToDelete($deletingVideo, name: \.title) { v in videos.delete(v) }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
         .sheet(item: $reading) { ZimReaderView(start: $0.url) }
         .fullScreenCover(isPresented: $recording) {
