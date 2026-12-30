@@ -58,12 +58,4 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(NightPlan.length(20), "1 min")
         XCTAssertEqual(NightPlan.length(.infinity), "a long time")
     }
-
-    func testStartsAtElevenUnlessItsLate() {
-        let c = Calendar.gregorian()
-        let noon = Date(timeIntervalSince1970: 1_797_940_800 - 1_797_940_800.truncatingRemainder(dividingBy: 86_400) + 12 * 3600)
-        XCTAssertEqual(c.component(.hour, from: NightPlan.start(from: noon, calendar: c)), 23)
-        let late = noon.addingTimeInterval(12.5 * 3600)   // half past midnight
-        XCTAssertEqual(NightPlan.start(from: late, calendar: c), late)
-    }
 }

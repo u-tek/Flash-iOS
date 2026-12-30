@@ -79,8 +79,7 @@ private struct CompanionGrid: View {
 
     var body: some View {
         TimelineView(.everyMinute) { t in
-            FoldGrid(columns: [GridItem(.adaptive(minimum: 144, maximum: 240), spacing: Theme.Space.m + 2)], least: 144, gap: Theme.Space.m + 2,
-                     spacing: Theme.Space.m + 2) {
+            TileGrid {
                 ForEach(store.shown) { c in
                     Button { open(.companion(c.id)) } label: { card(c, at: t.date) }
                         .buttonStyle(.press)
@@ -88,9 +87,13 @@ private struct CompanionGrid: View {
                         .accessibilityLabel("\(c.name), \(c.doing(at: t.date))\(store.isNew(c) ? ", new" : "")")
                 }
                 Button { open(.companionSetup(store.draft())) } label: {
-                    Image(systemName: "plus").font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.text)
-                        .frame(maxWidth: .infinity).frame(height: 206)
-                        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    VStack(spacing: Theme.Space.s) {
+                        Image(systemName: "plus").font(.system(size: 24, weight: .light))
+                        Text("New").font(Theme.Typography.line.weight(.medium))
+                    }
+                    .foregroundStyle(Theme.Palette.text)
+                    .frame(maxWidth: .infinity).frame(height: 206)
+                    .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
                 .buttonStyle(.press)
                 .accessibilityLabel("New companion")

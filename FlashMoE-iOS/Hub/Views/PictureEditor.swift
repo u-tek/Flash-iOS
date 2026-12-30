@@ -77,7 +77,7 @@ struct PictureEditorView: View {
         .roomForAskBox()
         .ignoresSafeArea(standing ? SafeAreaRegions.keyboard : [])   // it comes over the tools, the picture stays
         .screenBackground()
-        .navigationTitle(standing ? "" : "Edit")
+        .navigationTitle(standing ? "" : "Change")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             buttons
@@ -136,12 +136,12 @@ struct PictureEditorView: View {
                 canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
             } second: { _ in desk }
         } else if wide {
-            TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), at: .top) { _ in
+            TwoSides(AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.xxl)), open: true, at: .top) { _ in
                 canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
             } second: { way in
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     caption
-                    ScrollView { if way == .book { versionList } else { versionGrid } }.scrollIndicators(.hidden)
+                    ScrollView { versionList }.scrollIndicators(.hidden)
                     bar
                 }
                 .frame(width: way == .none ? 320 : nil)
@@ -168,11 +168,8 @@ struct PictureEditorView: View {
             Button("Undo", systemImage: "arrow.uturn.backward", action: undo)
                 .disabled(session.isBusy || peek != nil || strokes.isEmpty && earlier == nil)
         }
-        if standing {
-            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-        } else {
-            ToolbarItem(placement: .topBarTrailing) { ShareLink(item: AttachmentStore.url(seen.picture)) }
-        }
+        ToolbarItem(placement: .topBarTrailing) { MoreMenu(of: seen.said, ground: .bar) { choices(seen) } }
+        if standing { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 
     private func load() async {
@@ -198,7 +195,6 @@ struct PictureEditorView: View {
             a.mode = .image
             a.allowsAttachments = false
             a.placeholder = !strokes.isEmpty && standing ? "What should be there instead?" : tool == .paint ? "What goes here?" : tool == nil && current.cutOut ? "What’s behind it?" : "Change this picture"
-            a.actions = { versionActions }
             a.light = {
                 guard let w = session.work else { return session.problem == nil ? .rest : .error }
                 return w.step > 0 ? .image(Double(w.step) / Double(max(1, w.steps))) : .loading(nil)
@@ -227,14 +223,6 @@ struct PictureEditorView: View {
             close()
             session.change(words)
         }
-    }
-
-    private var versionActions: [ComposerAction] {
-        let v = seen
-        guard !session.isBusy else { return [] }
-        var out = [ComposerAction(title: "Save to Photos", symbol: "square.and.arrow.down", kind: .button({ PictureFiles.saveToPhotos(v.picture) }))]
-        if session.versions.count > 1 { out.append(ComposerAction(title: "Delete", symbol: "trash", kind: .button({ deleting = v }))) }
-        return out
     }
 
     // MARK: The picture
@@ -606,13 +594,6 @@ struct PictureEditorView: View {
         }
     }
 
-    private var versionGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: Theme.Space.m)], spacing: Theme.Space.m) {
-            if session.versions.count > 1 { ForEach(session.versions) { thumb($0) } }
-        }
-        .padding(3)   // the ring around the chosen one
-    }
-
     private func thumb(_ v: PictureVersion) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous), on = v.id == current.id
         return Button { use(v) } label: {
@@ -632,7 +613,10 @@ struct PictureEditorView: View {
     @ViewBuilder private func choices(_ v: PictureVersion) -> some View {
         Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(v.picture) }
         ShareLink(item: AttachmentStore.url(v.picture)) { Label("Share", systemImage: "square.and.arrow.up") }
-        Button("Delete", systemImage: "trash", role: .destructive) { deleting = v }
+        if session.versions.count > 1, !session.isBusy {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) { deleting = v }
+        }
     }
 
     /// On its own side of the fold, by name: the one that's seen stands out.

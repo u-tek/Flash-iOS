@@ -47,14 +47,10 @@ struct Routine: Codable, Identifiable, Hashable {
     var quiet: Bool? = nil
     /// Approve actions (commands on your computer, Shortcuts…) without asking.
     var autoApprove: Bool? = nil
-    /// The last seven runs, the newest last.
-    var runs: [Run]? = nil
     /// When its times were last changed: what they'd have been before then isn't caught up on.
     var changed: Date? = nil
     /// What starts it instead of the clock; the days still count.
     var start: RoutineStart? = nil
-
-    enum Run: Int, Codable { case quiet, news, failed }
 
     static let quietReply = "NOTHING NEW"
 
@@ -73,14 +69,12 @@ struct Routine: Codable, Identifiable, Hashable {
         return out.isEmpty ? [first] : out
     }
 
-    var repeatText: String? {
-        guard let n = repeatHours, n > 0 else { return nil }
-        return n == 1 ? "every hour" : "every \(n) hours"
+    /// "Every day, 7:30", "Fridays, 9:00, every 2 hours", or "When my PC is on".
+    var whenText: String {
+        if let start { return weekdays.count == 7 ? start.words : "\(start.words), \(daysText)" }
+        let often = repeatHours.flatMap { $0 > 1 ? "every \($0) hours" : $0 == 1 ? "every hour" : nil }
+        return [daysText, Self.clock(hour, minute), often].compactMap { $0 }.joined(separator: ", ")
     }
-
-    var timeText: String { Self.clock(hour, minute) }
-    /// Beside its name: the time, or what it waits for.
-    var sideText: String { start?.short ?? timeText }
 
     /// For the ones the app starts by itself when something happens.
     var waiter: RoutineWaiter? {
@@ -97,14 +91,14 @@ struct Routine: Codable, Identifiable, Hashable {
         hour == r.hour && minute == r.minute && weekdays == r.weekdays && repeatHours == r.repeatHours && enabled == r.enabled && start == r.start
     }
 
-    var daysText: String {
+    private var daysText: String {
         if weekdays.count == 7 { return "Every day" }
-        if weekdays == Set(2...6) { return "On weekdays" }
-        if weekdays == [1, 7] { return "At weekends" }
+        if weekdays == Set(2...6) { return "Weekdays" }
+        if weekdays == [1, 7] { return "Weekends" }
         let cal = Calendar.current
         let days = weekdays.sorted { ($0 - cal.firstWeekday + 7) % 7 < ($1 - cal.firstWeekday + 7) % 7 }
-        if days.count == 1 { return "On " + cal.weekdaySymbols[days[0] - 1] + "s" }
-        return "On " + days.map { cal.shortWeekdaySymbols[$0 - 1] }.formatted(.list(type: .and))
+        if days.count == 1 { return cal.weekdaySymbols[days[0] - 1] + "s" }
+        return days.map { cal.shortWeekdaySymbols[$0 - 1] }.formatted(.list(type: .and))
     }
 
     /// The latest scheduled time at or before `now` (within the past week).
@@ -322,7 +316,6 @@ enum RoutineRunner {
             && (o.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix(Routine.quietReply)
         r.lastResult = nothing ? "Nothing new" : o.text.map(summary)
         r.lastError = o.error
-        r.runs = Array(((r.runs ?? []) + [o.error != nil ? .failed : nothing ? .quiet : .news]).suffix(7))
         RoutineStore.shared.save(r)
         if let chat = r.conversationId {
             if nothing { HubServices.shared.store.seen(chat) } else { HubServices.shared.store.arrived(chat, returns: true) }

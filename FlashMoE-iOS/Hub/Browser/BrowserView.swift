@@ -151,33 +151,39 @@ struct BrowserStart: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            TwoSides(AnyLayout(VStackLayout(spacing: Theme.Space.xxl)), open: true, at: .top) { _ in
                 if typed.isEmpty {
-                    FoldGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.m), count: 4), count: 4, gap: Theme.Space.m, spacing: Theme.Space.xl) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.m), count: 4), spacing: Theme.Space.xl) {
                         ForEach(visits.places) { p in
                             Button { open(p.url.absoluteString) } label: { place(p) }.buttonStyle(.press)
                         }
                     }
-                    .padding(.bottom, Theme.Space.xxl)
-                    let today = visits.all.filter { Calendar.current.isDateInToday($0.at) }
-                    let before = visits.all.dropFirst(today.count).prefix(20)
-                    if !today.isEmpty { section("Today", today) }
-                    if !before.isEmpty { section("Earlier", Array(before)) }
-                    if !visits.all.isEmpty {
-                        Button("Clear history") { withAnimation(Theme.Motion.pane) { visits.clear() } }
-                            .buttonStyle(.pillQuiet).padding(.top, Theme.Space.xl)
-                    }
                 } else {
-                    ForEach(visits.find(typed)) { row($0, says: $0.host) }
+                    VStack(spacing: 0) { ForEach(visits.find(typed)) { row($0, says: $0.host) } }
                 }
+            } second: { _ in
+                if typed.isEmpty { history }
             }
             .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.xl)
-            .readableWidth()
             .animation(Theme.Motion.quick, value: typed)
         }
         .scrollDismissesKeyboard(.interactively)
         .softTop()
         .screenBackground()
+    }
+
+    private var history: some View {
+        let today = visits.all.filter { Calendar.current.isDateInToday($0.at) }
+        let before = visits.all.dropFirst(today.count).prefix(20)
+        return VStack(alignment: .leading, spacing: 0) {
+            if !today.isEmpty { section("Today", today) }
+            if !before.isEmpty { section("Earlier", Array(before)) }
+            if !visits.all.isEmpty {
+                Button("Clear history") { withAnimation(Theme.Motion.pane) { visits.clear() } }
+                    .buttonStyle(.pillQuiet).padding(.top, Theme.Space.xl)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func place(_ p: Visits.Place) -> some View {
@@ -197,23 +203,28 @@ struct BrowserStart: View {
     }
 
     private func row(_ v: Visits.Visit, says: String) -> some View {
-        Button { open(v.url.absoluteString) } label: {
-            HStack(spacing: Theme.Space.l) {
-                SiteMark(host: v.host, ink: v.ink, side: Theme.Size.tile)
-                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                    Text(v.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
-                    Text(says).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+        HStack(spacing: 0) {
+            Button { open(v.url.absoluteString) } label: {
+                HStack(spacing: Theme.Space.l) {
+                    SiteMark(host: v.host, ink: v.ink, side: Theme.Size.tile)
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(v.title).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
+                        Text(says).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Theme.Space.s)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, Theme.Space.s)
-            .contentShape(Rectangle())
+            .buttonStyle(.press)
+            .contextMenu { choices(v) }
+            MoreMenu(of: v.title) { choices(v) }
         }
-        .buttonStyle(.press)
-        .contextMenu {
-            ShareLink(item: v.url) { Label("Share", systemImage: "square.and.arrow.up") }
-            Button("Remove", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.pane) { visits.forget(v) } }
-        }
+    }
+
+    @ViewBuilder private func choices(_ v: Visits.Visit) -> some View {
+        ShareLink(item: v.url) { Label("Share", systemImage: "square.and.arrow.up") }
+        Button("Remove", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.pane) { visits.forget(v) } }
     }
 }
 

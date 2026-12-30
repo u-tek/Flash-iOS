@@ -32,12 +32,13 @@ struct JournalView: View {
                 if !store.entries.isEmpty { JournalCharts() }
                 if !store.counts.topics.isEmpty { JournalTopics(topic: $topic) }
                 if !store.entries.isEmpty, !beside || topic != nil { JournalEntries(topic: $topic) { router.push(.journalEntry($0)) } }
-                if !store.known.isEmpty { JournalKnows() }
-                JournalSettings()
+                if !store.known.isEmpty { JournalKnows().setting("journal.known") }
+                JournalSettings().setting("journal.settings")
             }
             .padding(.horizontal, wide ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.m)
             .readableWidth()
         }
+        .modifier(LeadsToSetting())
         .softTop()
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
@@ -60,6 +61,7 @@ struct JournalView: View {
                 if store.counts.wroteToday {
                     ToolbarItem(placement: .topBarTrailing) { WriteMore() }
                 }
+                ToolbarItem(placement: .topBarTrailing) { MoreMenu(of: NavItem.journal.title, ground: .bar) { JournalActions() } }
             }
         }
         .onAppear {
@@ -94,6 +96,25 @@ private struct WriteMore: View {
     }
 }
 
+/// In the journal's "…". What it remembers and its settings are further down its page.
+private struct JournalActions: View {
+    @Environment(AppRouter.self) private var router
+    @State private var store = JournalStore.shared
+
+    var body: some View {
+        if !store.known.isEmpty { Button("What it remembers", systemImage: "brain.head.profile") { show("journal.known") } }
+        if !store.entries.isEmpty {
+            ShareLink(item: JournalExport(), preview: SharePreview("Journal")) { Label("Export", systemImage: "square.and.arrow.up") }
+        }
+        Button("Settings", systemImage: "gearshape") { show("journal.settings") }
+    }
+
+    private func show(_ id: String) {
+        if router.path.last != .journal { router.path = [.journal] }
+        SettingsDesk.shared.light(id)
+    }
+}
+
 /// Down the left of the unfolded Duo.
 struct JournalSide: View {
     @Environment(AppRouter.self) private var router
@@ -113,6 +134,7 @@ struct JournalSide: View {
                 WriteMore().font(.system(size: 19)).foregroundStyle(Theme.Palette.text)
                     .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Circle()).buttonStyle(.press)
             }
+            MoreMenu(of: NavItem.journal.title) { JournalActions() }
         }
         .modifier(JournalDoor())
         .modifier(SidePane())
@@ -127,7 +149,7 @@ struct JournalKnows: View {
     var body: some View {
         let known = store.known.sorted { $0.learned > $1.learned }
         VStack(alignment: .leading, spacing: 0) {
-            GroupTitle("Remembers").padding(.bottom, Theme.Space.s)
+            GroupTitle("What it remembers").padding(.bottom, Theme.Space.s)
             ForEach(all ? known[...] : known.prefix(8)) { m in
                 HStack(spacing: Theme.Space.m) {
                     Text(m.text).foregroundStyle(Theme.Palette.text).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -190,9 +212,6 @@ private struct JournalSettings: View {
                     }
                 } label: { PageRow(title: "Model", value: mind.model.map(name) ?? "None", more: true) }
                 .buttonStyle(.press)
-            }
-            if !store.entries.isEmpty {
-                ShareLink(item: JournalExport(), preview: SharePreview("Journal")) { PageRow(title: "Export", more: true) }.buttonStyle(.press)
             }
         }
         .font(Theme.Typography.body)

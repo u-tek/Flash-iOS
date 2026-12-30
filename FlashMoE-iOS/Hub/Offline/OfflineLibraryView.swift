@@ -1,5 +1,5 @@
 /*
- * OfflineLibraryView.swift — Settings → Offline library: what's on the phone, the
+ * OfflineLibraryView.swift — Settings → Offline books: what's on the phone, the
  * running download, and the Kiwix catalog. Styling comes from Theme / Components.
  */
 
@@ -18,16 +18,14 @@ struct OfflineLibraryView: View {
             if downloader.book != nil {
                 SettingsGroup(title: "Downloading") { DownloadProgressRow(downloader: downloader) }
             }
-            SettingsGroup(title: "On this phone") {
-                if library.books.isEmpty {
-                    Text(library.scanning ? "Looking…" : "None yet")
-                        .font(Theme.Typography.secondary).foregroundStyle(Theme.Palette.textSecondary)
+            if !library.books.isEmpty {
+                SettingsGroup(title: "On this phone") {
+                    ForEach(library.books) { b in
+                        BookRow(book: b, enabled: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }),
+                                onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) }, onDelete: { library.delete(b) })
+                    }
+                    .onDelete { idx in for i in idx { library.delete(library.books[i]) } }
                 }
-                ForEach(library.books) { b in
-                    BookRow(book: b, enabled: Binding(get: { library.isEnabled(b) }, set: { library.setEnabled(b, $0) }),
-                            onOpen: { reading = ReaderTarget(url: URL(string: "zim://\(b.id)/")!) })
-                }
-                .onDelete { idx in for i in idx { library.delete(library.books[i]) } }
             }
             SettingsGroup {
                 NavigationLink { SurvivalKitView() } label: {
@@ -41,7 +39,7 @@ struct OfflineLibraryView: View {
             }
         }
         .settingsPage()
-        .navigationTitle("Offline library")
+        .navigationTitle("Offline books")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { library.refresh() }
         .onAppear { library.refresh() }
@@ -69,9 +67,10 @@ private struct BookRow: View {
     let book: ZimBook
     @Binding var enabled: Bool
     let onOpen: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Space.m) {
+        HStack(spacing: Theme.Space.m) {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(book.title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
@@ -81,6 +80,7 @@ private struct BookRow: View {
             }
             .buttonStyle(.plain)
             Toggle("Use for answers", isOn: $enabled).labelsHidden()
+            MoreMenu(of: book.title) { Button("Delete", systemImage: "trash", role: .destructive, action: onDelete) }
         }
     }
 
@@ -165,7 +165,7 @@ struct KiwixCatalogView: View {
             if let error { SettingsGroup { ErrorNotice(text: error) } }
             SettingsGroup {
                 if loading && books.isEmpty {
-                    HStack { ProgressView(); Text("Loading the Kiwix library…").foregroundStyle(Theme.Palette.textSecondary) }
+                    HStack { ProgressView(); Text("Loading the books").foregroundStyle(Theme.Palette.textSecondary) }
                 }
                 ForEach(books) { b in
                     CatalogRow(book: b, state: state(b), onGet: { downloader.start(b) })
