@@ -17,9 +17,12 @@ final class AskModel {
     var text = ""
     var attachments: [Attachment] = []
     var mode: AskMode = .search
-    /// the modes in the box; the first is the page's normal one
+    /// what can be done with the question; the first is the page's normal one, unless `first` says another
     var modes: [AskMode] = [.search, .chat, .research, .image]
+    /// The first page: the modes stand in a row over the box, and this one is picked at the start.
+    var first: AskMode?
     var placeholder: String?
+    /// photos and files can go with it
     var allowsAttachments = true
     /// only pictures can be attached (Create starts from one)
     var photosOnly = false
@@ -115,7 +118,7 @@ final class AskModel {
     /// Something is open beside the page that needs the room of the list down the left.
     var isSplit: Bool { !sources.isEmpty || site != nil || beside != nil || drawn != nil || aside != nil }
 
-    var baseMode: AskMode { modes.first ?? .chat }
+    var baseMode: AskMode { first ?? modes.first ?? .chat }
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
 }
 
@@ -138,8 +141,6 @@ final class AskStage {
     var focus: AnswerFocus = .web
     /// the room pages keep free at the bottom for the box
     var height: CGFloat = 84
-    /// the tray of photos and files is open
-    var menuOpen = false
     /// the camera is open, for a photo that goes in the box
     var camera = false
     /// the page for the Duo's back screen is open

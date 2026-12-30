@@ -192,8 +192,8 @@ public struct AppProfile: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Places that can be moved, renamed and put away. Settings always stays.
-    public static let placeNames = ["journal", "companions", "create", "learn", "tonight", "browser", "files"]
+    /// Places that can be moved, renamed and put away. Profiles and Settings always stay.
+    public static let placeNames = ["journal", "companions", "learn", "create", "browser", "files", "tonight"]
     private static let goes = AppPlace.allCases.map(\.rawValue)
 
     // MARK: changing it

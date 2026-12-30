@@ -1,13 +1,12 @@
 /*
- * HomeView.swift — the app's root: the model (and where your question will go), a greeting,
- * what's waiting for you and what the phone has right now, gathered just above the one box to
- * ask in. Every other page opens over it (Navigation.swift); your chats and the places are
- * under it (Panel.swift). Its rows and tiles are in HomePieces.swift.
+ * HomeView.swift — the app's root and the start of a new chat: the model, a greeting, what's
+ * waiting for you and what the phone has right now, gathered just above the one box to ask in.
+ * Every other page opens over it (Navigation.swift), and so does the menu (Panel.swift). Its rows
+ * and tiles are in HomePieces.swift.
  *
- * Search opens an answer thread (sources + cited answer); Chat, Deep research and Create
- * image (from the box's modes) start a chat. Both are saved to Chats. The box itself is AskBar,
- * drawn over the pages so it stays put when they change. Layout only: the look of every
- * piece comes from Theme / Components.
+ * Search opens an answer thread (sources + cited answer); Chat, Research and Image start a chat.
+ * Both are saved to Chats. The box itself is AskBar, drawn over the pages so it stays put when
+ * they change. Layout only: the look of every piece comes from Theme / Components.
  */
 
 import PhotosUI
@@ -27,9 +26,8 @@ struct HomeView: View {
 
     @State private var model: ModelRef?
     @State private var picking = false
-    /// the short list under the line, and the full one it leads to
+    /// what the model's button opens
     @State private var choosing = false
-    @State private var showAll = false
     @State private var pickingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: AddKind?
@@ -59,8 +57,7 @@ struct HomeView: View {
 
     private var wide: Bool { sizeClass == .regular }
     /// what the box does first, unless a profile has it another way
-    private var modes: [AskMode] { [baseMode] + [.search, .chat, .research, .image].filter { $0 != baseMode } }
-    private var baseMode: AskMode { skin.profile?.home.mode.flatMap(AskMode.init(rawValue:)) ?? .search }
+    private var baseMode: AskMode { skin.profile?.home.mode.flatMap(AskMode.init(rawValue:)) ?? .chat }
     /// nothing was picked here, and the app may pick
     private var isAuto: Bool { model == nil && AutoPick.shared.isOn }
     private var currentModel: ModelRef? {
@@ -98,18 +95,17 @@ struct HomeView: View {
             .contentShape(Rectangle())
             .onTapGesture { stage.takeCursorOut() }
             .animation(Theme.Motion.pane, value: ask.isEmpty)
+            // the cover's top bar is the column on the right
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if isCover { modelButton.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Theme.Space.page).padding(.top, Theme.Space.xl) }
+            }
             .screenBackground()
+            .modifier(SideListReturn(has: true))
             .toolbar {
                 if hasPanel { ToolbarItem(placement: .topBarLeading) { PanelButton() } }
-                if !isCover {
-                    ToolbarItem(placement: .principal) {
-                        goesLine.padding(.horizontal, Theme.Space.l).frame(height: 36).frame(maxWidth: 280)
-                            .glassEffect(.regular.interactive(), in: Pill())
-                    }
-                }
+                if !isCover { ToolbarItem(placement: .topBarLeading) { modelButton }.sharedBackgroundVisibility(.hidden) }   // it has its own glass
             }
             .toolbarTitleDisplayMode(.inline)
-            .modifier(SideListReturn(has: true))
             .navigationDestination(for: AppPage.self) { page in
                 PageView(page: page, model: $model)
                     .modifier(PlaceBar(page: page))
@@ -117,18 +113,12 @@ struct HomeView: View {
             }
         }
         .environment(\.pageSpace, pages)
-        .modifier(WalkedPages())
         .overlay { AskBar(lightBleed: lightBleed) }
         .overlay(alignment: .bottom) { FloatingBar() }
         .background { TouchSayCatcher().frame(width: 0, height: 0).accessibilityHidden(true) }
         .overlay { FlyingFace() }
         .overlay { SourceColumnHost() }
         .sheet(isPresented: $picking) { ModelsSheet(selection: Binding(get: { currentModel }, set: { model = $0 })) }
-        .sheet(isPresented: $choosing, onDismiss: {
-            guard showAll else { return }
-            DiagnosticsCenter.shared.log("models page: opening from Home")
-            showAll = false; picking = true
-        }) { choices }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, new in addPhotos(new) }
         .adds($adding)
@@ -138,8 +128,8 @@ struct HomeView: View {
         }
         .onChange(of: skin.profile?.home) {
             let was = ask.baseMode
-            ask.modes = modes; ask.placeholder = skin.profile?.home.hint
-            if ask.mode == was || !ask.modes.contains(ask.mode) { ask.mode = baseMode }
+            ask.first = baseMode; ask.placeholder = skin.profile?.home.hint
+            if ask.mode == was { ask.mode = baseMode }
         }
         .task(id: LookKey(phase: scenePhase, isHome: router.path.isEmpty)) {
             guard scenePhase == .active, router.path.isEmpty else { return }
@@ -158,7 +148,8 @@ struct HomeView: View {
         }
         .onAppear {
             ask.configure { a in
-                a.modes = modes
+                if a.first == nil { a.mode = baseMode }
+                a.first = baseMode
                 a.placeholder = skin.profile?.home.hint
                 a.onSend = send
                 a.onVoice = startVoice
@@ -194,7 +185,6 @@ struct HomeView: View {
         return GeometryReader { g in
             ScrollView {
                 VStack(alignment: isMiddle ? .center : .leading, spacing: Theme.Space.l) {
-                    if isCover { goesLine }
                     ForEach(all, id: \.name) { b in ownPart(b, p, rows: rows, tiles: tiles) }
                     if !found.isEmpty { TypedFinds(found: found).transition(.opacity) }
                 }
@@ -242,7 +232,6 @@ struct HomeView: View {
         let isBare = rows.isEmpty && !tiles && found.isEmpty
         return VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            if isCover { goesLine }
             Text(HomeWords.greeting(skin.profile))
                 .font(Theme.Typography.statement(wide ? 44 : 33)).tracking(-0.9)
                 .foregroundStyle(Theme.Palette.text)
@@ -392,19 +381,30 @@ struct HomeView: View {
         router.push(.chat(id))
     }
 
-    /// The model; once there's something to send, where it will go. Tap to change it.
-    @ViewBuilder private var goesLine: some View {
-        let c = choice
-        let ready = !ask.isEmpty || ask.mode == .research
-        if let a = arrival.model, !ready, ask.mode != .image {
-            WhereItGoesLine(text: a.words, leaves: nil, strong: false,
-                            dot: a.step == .stopped ? Theme.Palette.danger : Theme.Glows.loading.b,
-                            action: { if a.step == .stopped { DownloadManager.shared.resumeDownload() } else { stage.takeCursorOut(); choosing = true } })
-        } else {
-            WhereItGoesLine(text: c.map { ready || ask.mode == .image ? $0.line : $0.name } ?? providers.label(nil),
-                               leaves: c?.leaves, strong: ready || c == nil,
-                               action: ask.mode == .image ? nil : { if c == nil { picking = true } else { stage.takeCursorOut(); choosing = true } })
+    /// The model, what does the research or what makes the picture. Tap to change it.
+    private var modelButton: some View {
+        let isMaking = ask.mode == .research || ask.mode == .image
+        let coming = ask.isEmpty && !isMaking ? arrival.model : nil, isStopped = coming?.step == .stopped
+        let place = currentModel.map { ModelPlace($0, providers) }
+        return ModelTitle(label: coming?.words ?? title, color: coming == nil ? Theme.Palette.textSecondary : isStopped ? Theme.Palette.danger : Theme.Glows.loading.b,
+                          symbol: coming != nil ? nil : isMaking ? ask.mode.symbol : isAuto && ask.isEmpty ? "bolt" : place?.symbol ?? "cpu") {
+            stage.takeCursorOut()
+            if isStopped { DownloadManager.shared.resumeDownload() }
+            else if ask.mode == .image { if let e = SettingsDesk.shared.entries.first(where: { $0.id == "create.model" }) { SettingsDesk.shared.show(e) } }
+            else if choice == nil { picking = true }
+            else { choosing = true }
         }
+        .accessibilityValue(isMaking ? "" : place?.name ?? "")
+        .popover(isPresented: $choosing) { choices.presentationCompactAdaptation(.popover) }
+    }
+
+    /// Once there's something to send, it's the one that will get it, with what that costs.
+    private var title: String {
+        guard let c = choice else { return providers.label(nil) }
+        if ask.mode == .research || ask.mode == .image { return c.line }
+        if isAuto, ask.isEmpty { return "Auto" }
+        guard c.leaves, !ask.isEmpty, let price = c.price else { return c.name }
+        return "\(c.name), \(price.lowercased())"
     }
 
     /// Where what's in the box would go right now.
@@ -425,11 +425,14 @@ struct HomeView: View {
 
     @ViewBuilder private var choices: some View {
         if ask.mode == .research {
-            WhereItGoesSheet(title: "Research", choices: research, selected: researchChoice?.id, onPick: { researchPlace = $0.id })
+            VStack(spacing: 0) {
+                ForEach(research) { c in
+                    PaneRow(title: c.name, value: c.price, selected: c.id == researchChoice?.id) { researchPlace = c.id; choosing = false }
+                }
+            }
+            .padding(Theme.Space.s + 2).frame(width: 330)
         } else {
-            WhereItGoesSheet(title: "Model", choices: [WhereItGoes.auto] + WhereItGoes.models(currentModel, providers).map { answer($0) },
-                             selected: isAuto ? WhereItGoes.autoId : currentModel.map { answer($0) }?.id,
-                             onPick: { model = $0.model; if $0.id == WhereItGoes.autoId { AutoPick.shared.isOn = true } }, onMore: { showAll = true })
+            ModelMenu(selection: $model, actions: [], auto: Binding(get: { isAuto }, set: { if $0 { model = nil; AutoPick.shared.isOn = true } }), onAll: { picking = true })
         }
     }
 
@@ -476,7 +479,6 @@ struct HomeView: View {
         if mode == .research, researchChoice?.place == .tonight {
             if !text.isEmpty { Tonight.shared.add(.research(text)) }
             for a in atts where a.kind != .image { Tonight.shared.add(.read(a)) }
-            ask.mode = .search
             stage.say("Added to tonight")
             return
         }

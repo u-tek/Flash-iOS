@@ -47,8 +47,6 @@ enum Theme {
         static let surfaceStrong = Color(light: (0x10121A, 0.09), dark: (0xFFFFFF, 0.12))
         /// Thin borders and dividers.
         static let hairline = Color(light: (0x10121A, 0.08), dark: (0xFFFFFF, 0.09))
-        /// over a page that's been moved aside
-        static let shade = Color(light: (0x141E3C, 0.24), dark: (0x000000, 0.5))
         static let hairlineStrong = Color(light: (0x10121A, 0.14), dark: (0xFFFFFF, 0.15))
 
         // MARK: text
@@ -118,7 +116,6 @@ enum Theme {
         static var surface: Color { own(.surface, Base.surface) }
         static var surfaceStrong: Color { own(.surfaceStrong, Base.surfaceStrong) }
         static var hairline: Color { own(.hairline, Base.hairline) }
-        static var shade: Color { Base.shade }
         static var hairlineStrong: Color { own(.hairlineStrong, Base.hairlineStrong) }
         static var text: Color { own(.text, Base.text) }
         static var textSecondary: Color { own(.textSecondary, Base.textSecondary) }
@@ -292,24 +289,9 @@ enum Theme {
         }
     }
 
-    /// The panel under the page: search, the places and your chats.
-    enum Panel {
-        static let width: CGFloat = 334
-        /// on the Duo's cover
-        static let cover: CGFloat = 374
-        static let edge: CGFloat = 20
-        /// how far it comes in with the page
-        static let slide: CGFloat = 70
-        /// the moved page's corners
-        static let corner: CGFloat = 44
-    }
-
     enum Size {
         /// the square before a chat, a model, a project
         static let tile: CGFloat = 42
-        /// a place in the panel
-        static let place: CGFloat = 74
-        static let placeSmall: CGFloat = 52
         static let searchField: CGFloat = 46
         /// a choice you can slide along
         static let seg: CGFloat = 40
@@ -351,7 +333,7 @@ enum Theme {
         static var page: Animation { Skin.shared.spring(0.42, 0.88) }
         /// what unfolds or changes its height: comes to rest without going past
         static var pane: Animation { Skin.shared.spring(0.46, 1) }
-        /// a choice sliding to its place, a row under a swipe
+        /// a choice sliding to its place
         static var quick: Animation { Skin.shared.spring(0.34, 0.76) }
         /// a menu growing out of what was tapped
         static var pop: Animation { Skin.shared.spring(0.38, 0.74) }

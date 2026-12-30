@@ -2,9 +2,9 @@
  * Navigation.swift — how you get around. Home is the root; a place you go to takes its spot,
  * and what opens inside a place slides in over it (swipe or tap back to return).
  *
- * - Phones: drag the page to the right for your chats and the places (Panel.swift).
- * - iPhone Duo unfolded: your chats down the left (SideChats) and a black rail on the
- *   right edge that reads as part of the bezel (NavRail), with the model's status on top.
+ * - Phones and the Duo's cover: the menu, a page with the places and your chats (Panel.swift).
+ * - iPhone Duo unfolded: your chats down the left (SideChats) and the places in a black rail on
+ *   the right edge, one piece with the bezel (NavRail).
  * - While a model works, a dot in the state's colour and a number show at the foot of the
  *   Duo's cover (CoverStatus).
  *
@@ -100,17 +100,21 @@ struct PageView: View {
     }
 }
 
-/// The pages the panel and the rail lead to, in order.
+/// The pages the menu and the rail lead to, in order.
 enum NavItem: String, CaseIterable, Identifiable {
     case journal, companions, create, learn, tonight, browser, files, settings
-    /// The ones with a tile in the panel (Settings is at its foot), with the pages of the profile
-    /// that's on, and in its order.
+    /// All but the last two, with the pages of the profile that's on, and in its order.
     static var places: [NavPlace] {
-        guard let p = Skin.shared.profile else { return [.journal, .companions, .create, .learn, .tonight, .browser, .files].map { NavPlace($0) } }
+        guard let p = Skin.shared.profile else { return AppProfile.placeNames.compactMap(NavItem.init(rawValue:)).map { NavPlace($0) } }
         return p.shownPlaces.compactMap { id in
             NavItem(rawValue: id).map { NavPlace($0) } ?? p.pages.first { $0.id == id }.map { NavPlace(id: id, title: p.title(of: id), symbol: p.places.symbols[id] ?? $0.symbol ?? "doc", page: .made(id)) }
         }
     }
+    /// The two no profile can put away: they're how it's changed back.
+    static var last: [NavPlace] {
+        [NavPlace(id: "hub.profiles", title: "Profiles", symbol: Skin.shared.profile?.symbol ?? "rectangle.portrait.on.rectangle.portrait", page: .profiles), NavPlace(.settings)]
+    }
+    static var all: [NavPlace] { places + last }
     var id: Self { self }
     /// a profile may call it something else
     var title: String { Skin.shared.profile?.places.names[rawValue] ?? own }
@@ -123,7 +127,7 @@ enum NavItem: String, CaseIterable, Identifiable {
         case .learn: return "Learn"
         case .browser: return "Browser"
         case .files: return "Files"
-        case .tonight: return "Tonight"
+        case .tonight: return "Routines"
         case .settings: return "Settings"
         }
     }
@@ -132,10 +136,10 @@ enum NavItem: String, CaseIterable, Identifiable {
         case .journal: return "book.closed"
         case .companions: return "heart"
         case .create: return "paintbrush.pointed"
-        case .learn: return "drop.fill"   // drawn where there's room for it (LearnMark)
+        case .learn: return "drop"
         case .browser: return "safari"
         case .files: return "folder"
-        case .tonight: return "moon"
+        case .tonight: return "clock"
         case .settings: return "gearshape"
         }
     }
@@ -161,8 +165,8 @@ struct NavPlace: Identifiable {
     init(id: String, title: String, symbol: String, page: AppPage) { self.id = id; self.title = title; self.symbol = symbol; self.page = page }
     init(_ i: NavItem) { id = i.rawValue; title = i.title; symbol = i.symbol; page = i.page; item = i }
 
-    /// The teacher is its picture, unless a profile gave it another one.
-    @MainActor var isTeacher: Bool { item == .learn && Skin.shared.profile?.places.symbols[id] == nil }
+    /// Something new is there: said with a dot.
+    @MainActor var hasNew: Bool { item == .companions && CompanionStore.shared.hasNew }
 }
 
 // MARK: - status
@@ -202,6 +206,8 @@ extension ModelActivity {
 struct ModelTitle: View {
     let label: String
     let color: Color
+    /// in the dot's place, in its colour
+    var symbol: String? = nil
     /// marks a model that takes images (voice mode, where the camera depends on it)
     var images = false
     /// fills up while the phone loads a model
@@ -211,7 +217,8 @@ struct ModelTitle: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.s + 2) {
-                GlowDot(color: color, size: 7).animation(Theme.Glows.change, value: color)
+                if let symbol { Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(color) }
+                else { GlowDot(color: color, size: 7).animation(Theme.Glows.change, value: color) }
                 Text(ModelTitle.short(label)).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 200)
@@ -316,167 +323,83 @@ struct UnfoldedScale: ViewModifier {
 
 // MARK: - iPhone Duo rail
 
-/// The unfolded Duo's navigation: a black tab on the right edge of the screen, part of the
-/// bezel, with the model's status on top, the pages under it and a thermometer beside them.
+/// The unfolded Duo's places: black, on the right edge from top to bottom, one piece with the bezel.
 struct NavRail: View {
+    static let width: CGFloat = 80
     @Environment(AppRouter.self) private var router
     @Environment(ConversationStore.self) private var store
     @Environment(ChatRunner.self) private var runner
-    @State private var activity = ModelActivity.shared
-    @State private var watch = HeatWatch.shared
-    let onNewChat: () -> Void
-    /// there's room for the chat list on the left (else its button opens the panel)
+    /// there's room for the chat list on the left (else its button opens the menu)
     var hasSide = true
     /// the chat list on the left is showing
     @Binding var sideOpen: Bool
-    /// how far down the system's clock and battery reach, when they're in the same corner
-    var clock: CGFloat?
-
-    /// the button under a finger that slides along the rail
-    @State private var over: String?
-    @State private var frames: [String: CGRect] = [:]
-    @Namespace private var mark
-
-    private struct Item: Identifiable {
-        let id: String, symbol: String, title: String
-        /// the teacher stands there herself
-        var isTeacher = false
-        var dot: Color?
-        let go: () -> Void
-    }
-
-    private var current: AppPage? { router.path.first }
-    /// with every place on it there's no room to spare
-    private var isTight: Bool { clock != nil || Self.places.count > 7 }
-    private var side: CGFloat { isTight ? 44 : 48 }
-
-    /// the thermometer's tube and the gap to the buttons
-    private static let tubeRoom: CGFloat = 15
-    private var items: [Item] {
-        var all = [Item(id: "new", symbol: "square.and.pencil", title: "New chat", go: onNewChat),
-         Item(id: "chats", symbol: "bubble.left.and.text.bubble.right", title: !hasSide ? "Chats" : sideOpen ? "Hide chats" : "Show chats",
-              dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot) {
-             if !hasSide { PanelState.shared.toggle() }
-             // on a page without the list, go back to where it is
-             else if !SideChats.shows(on: router.path) { router.home(); sideOpen = true }
-             else { sideOpen.toggle() }
-         },
-        ]
-        all += Self.places.map { p in
-            Item(id: p.id, symbol: p.symbol, title: p.title, isTeacher: p.isTeacher, dot: p.item == .companions && CompanionStore.shared.hasNew ? Theme.Palette.newReply : nil) {
-                // the list is beside the page: open whoever wrote last
-                if p.item == .companions, hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(p.page) }
-            }
-        }
-        return all
-    }
-
-    /// As many as there's room for; without a profile in an order of the rail's own.
-    private static var places: [NavPlace] {
-        let all = Skin.shared.profile == nil ? [NavItem.journal, .companions, .learn, .create, .browser, .files, .tonight].map { NavPlace($0) } : NavItem.places
-        return Array(all.prefix(7)) + [NavPlace(.settings)]
-    }
+    /// how far down the system's clock and battery reach
+    let clock: CGFloat
 
     /// Where you are.
-    private var here: String? {
-        if router.path.isEmpty { return "new" }
-        if router.openChat != nil { return "chats" }
-        if current?.companion != nil { return NavItem.companions.rawValue }
-        return Self.places.first { $0.page == current }?.id
-    }
+    private func isHere(_ p: NavPlace) -> Bool { p.page == router.path.first || p.item == .companions && router.path.first?.companion != nil }
 
     var body: some View {
-        let items = self.items
-        VStack(spacing: 0) {
-            if let clock { Color.clear.frame(height: clock) }
-            Spacer(minLength: 0)
-            BezelRail(attached: true, spacing: isTight ? 3 : Theme.Space.s) {
-                VStack(spacing: 3) {
-                    GlowDot(color: activity.color, size: 7)
-                    Text(activity.shortReadout ?? "Ready")
-                        .font(Theme.Typography.tiny.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                        .rolling(activity.shortReadout)
-                }
-                .frame(width: 60, height: 34)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(activity.phase == nil ? "Model ready" : activity.title)
-
-                VStack(spacing: isTight ? 3 : Theme.Space.s) { ForEach(items) { button($0) } }
-                    .coordinateSpace(.named("rail"))
-                    .contentShape(Rectangle())
-                    .highPriorityGesture(slide(items))
-                    .overlay(alignment: .topLeading) { label(items) }
-                    .padding(.leading, Self.tubeRoom)
-                    .overlay(alignment: .leading) { HeatTube(heat: watch.heat) }   // as tall as the buttons
-
-                Text(watch.heat.word)
-                    .font(Theme.Typography.tiny.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .contentTransition(.opacity)
-                    .animation(Theme.Motion.quick, value: watch.heat)
-                    .frame(width: 60, height: 14)
-                    .accessibilityLabel("Phone temperature")
-                    .accessibilityValue(watch.heat.word)
+        ScrollView {
+            VStack(spacing: Theme.Space.xxs) {
+                button("Chats", "bubble.left", isHere: router.path.isEmpty || SideChats.shows(on: router.path),
+                       dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot, go: chats)
+                ForEach(NavItem.places) { place($0) }
+                Color.white.opacity(0.25).frame(width: 40, height: 1).padding(.vertical, Theme.Space.s)
+                ForEach(NavItem.last) { place($0) }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity)
         }
-        .frame(width: BezelRail<EmptyView>.width)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .padding(.top, clock)
+        .background { RailGround().fill(.black).ignoresSafeArea() }
     }
 
-    private func button(_ i: Item) -> some View {
-        let isHere = i.id == here, isMarked = i.id == (over ?? here)
-        return Button(action: i.go) {
-            Group {
-                if i.isTeacher { LearnMark(side: 26) } else { Image(systemName: i.symbol).font(.system(size: 20, weight: .regular)) }
+    private func place(_ p: NavPlace) -> some View {
+        button(p.title, p.symbol, isHere: isHere(p), dot: p.hasNew ? Theme.Palette.newReply : nil) {
+            // the list is beside the page: open whoever wrote last
+            if p.item == .companions, hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(p.page) }
+        }
+    }
+
+    private func button(_ title: String, _ symbol: String, isHere: Bool, dot: Color?, go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 18)).frame(height: 22)
+                    .overlay(alignment: .topTrailing) { if let dot { GlowDot(color: dot).offset(x: 6, y: -2) } }
+                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
-                .foregroundStyle(.white.opacity(isMarked ? 1 : 0.55))
-                .scaleEffect(over == i.id ? 1.12 : 1)
-                .frame(width: side, height: side)
-                .background { if isMarked { Circle().fill(.white.opacity(over == nil ? 0.14 : 0.24)).matchedGeometryEffect(id: "mark", in: mark) } }
-                .overlay(alignment: .topTrailing) { if let dot = i.dot { GlowDot(color: dot).padding(Theme.Space.s + 2) } }
-                .contentShape(Circle())
+            .foregroundStyle(.white.opacity(isHere ? 1 : 0.68))
+            .frame(width: 72, height: 48)
+            .background(.white.opacity(isHere ? 0.15 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.press)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("rail")) } action: { frames[i.id] = $0 }
-        .animation(Theme.Motion.quick, value: isMarked)
-        .accessibilityLabel(i.title)
-        .accessibilityValue(i.dot == nil ? "" : "New")
+        .accessibilityValue(dot == nil ? "" : "New")
         .accessibilityAddTraits(isHere ? .isSelected : [])
     }
 
-    /// Slide along the rail to see what each one is; let go on it to go there. Off to the side, nothing.
-    private func slide(_ items: [Item]) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .named("rail"))
-            .onChanged { g in
-                let at = abs(g.location.x - side / 2) > 110 ? nil
-                    : items.min { abs((frames[$0.id]?.midY ?? .infinity) - g.location.y) < abs((frames[$1.id]?.midY ?? .infinity) - g.location.y) }?.id
-                guard at != over else { return }
-                if at != nil { Feel.notch() }
-                withAnimation(Theme.Motion.quick) { over = at }
-            }
-            .onEnded { _ in
-                let to = items.first { $0.id == over }
-                withAnimation(Theme.Motion.quick) { over = nil }
-                if let to { Feel.tick(); to.go() }
-            }
+    /// The first page with the list beside it; there already, the list goes or comes back.
+    private func chats() {
+        if !hasSide { PanelState.shared.toggle() }
+        else if SideChats.shows(on: router.path) { sideOpen.toggle() }
+        else { router.home(); sideOpen = true }
     }
+}
 
-    @ViewBuilder private func label(_ items: [Item]) -> some View {
-        if let i = items.first(where: { $0.id == over }), let f = frames[i.id] {
-            Text(i.title).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.l).frame(height: 40)
-                .glassEffect(.regular, in: Pill())
-                .contentTransition(.opacity)
-                .fixedSize()
-                .frame(width: 0, alignment: .trailing)   // out to the left of the rail
-                .offset(x: -Theme.Space.xxl - Self.tubeRoom / 2, y: f.midY - 20)
-                .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+/// The rail's black, and what's outside the page's round corners beside it.
+private struct RailGround: Shape {
+    func path(in r: CGRect) -> Path {
+        let c: CGFloat = 34
+        var p = Path(r)
+        for (y, inside) in [(r.minY, r.minY + c), (r.maxY, r.maxY - c)] {
+            p.move(to: CGPoint(x: r.minX - c, y: y))
+            p.addArc(tangent1End: CGPoint(x: r.minX, y: y), tangent2End: CGPoint(x: r.minX, y: inside), radius: c)
+            p.addLine(to: CGPoint(x: r.minX, y: y))
+            p.closeSubpath()
         }
+        return p
     }
 }
 
@@ -538,17 +461,13 @@ struct SideChats: View {
     }
 
     var body: some View {
-        ChatRows(list: list, leading: Theme.Space.page, trailing: Theme.Panel.edge, current: router.openChat, open: { router.open(.chat($0)) }) { EmptyView() }
+        ChatRows(list: list, leading: Theme.Space.wideEdge, trailing: Theme.Space.xl, current: router.openChat, open: { router.open(.chat($0)) }) { EmptyView() }
             .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: Theme.Space.s + 2) {
-                    SearchField(text: $list.search, focus: $searching)
-                    if !searching { SideListButton(glass: true).buttonStyle(.press).transition(.scale(scale: 0.6).combined(with: .opacity)) }
-                }
-                .animation(Theme.Motion.quick, value: searching)
-                .padding(.leading, Theme.Space.page).padding(.trailing, Theme.Panel.edge)
-                .padding(.top, Theme.Space.xl).padding(.bottom, Theme.Space.s)
-                .background { Backdrop().ignoresSafeArea() }
+                SearchField(text: $list.search, prompt: "Search chats", focus: $searching)
+                    .padding(.leading, Theme.Space.wideEdge).padding(.trailing, Theme.Space.xl).padding(.vertical, Theme.Space.xs)
+                    .background { Backdrop().ignoresSafeArea() }
             }
+            .sideTop("Chats") { Button("New chat", systemImage: "square.and.pencil") { router.newChat() }.buttonStyle(.pillMain) }
             .overlay(alignment: .bottom) { UndoToast(list: list).padding(.bottom, Theme.Space.xxl) }
             .modifier(SidePane())
             .modifier(InboxDialogs(list: list))
