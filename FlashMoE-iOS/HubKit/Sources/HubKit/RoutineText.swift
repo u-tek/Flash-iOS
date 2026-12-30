@@ -141,10 +141,4 @@ public struct RoutineText: Equatable, Sendable {
         }
         return (out.isEmpty ? String(clean.prefix(28)) : out).trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:")) + "…"
     }
-
-    /// The time some steps of 15 minutes later, around the clock.
-    public static func move(hour: Int, minute: Int, steps: Int) -> (hour: Int, minute: Int) {
-        let q = ((hour * 4 + Int((Double(minute) / 15).rounded()) + steps) % 96 + 96) % 96
-        return (q / 4, q % 4 * 15)
-    }
 }
