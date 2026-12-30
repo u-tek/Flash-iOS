@@ -251,14 +251,15 @@ struct PanelButton: View {
     @State private var panel = PanelState.shared
 
     var body: some View {
-        let isOpen = panel.isOpen
+        let isOpen = panel.isOpen, waits = isOpen ? nil : ChatsNow(runner).waitsForYou(store.conversations)
         Button { panel.toggle() } label: {
             Image(systemName: isOpen ? "xmark" : "line.3.horizontal")
                 .overlay(alignment: .topTrailing) {
-                    if !isOpen, let c = ChatsNow(runner).waitsForYou(store.conversations)?.dot { GlowDot(color: c, size: 7).offset(x: 6, y: -5) }
+                    if let c = waits?.dot { GlowDot(color: c, size: 7).offset(x: 6, y: -5) }
                 }
         }
         .accessibilityLabel(isOpen ? "Close menu" : "Menu")
+        .accessibilityValue(waits?.spoken ?? "")
     }
 }
 

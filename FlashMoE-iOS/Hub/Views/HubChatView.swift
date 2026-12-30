@@ -434,7 +434,7 @@ struct HubChatView: View {
 
     /// What can be done with the widget, in the + menu.
     private var widgetActions: [ComposerAction] {
-        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", run: { showModelPicker = true }),
+        [ComposerAction(title: "Model: \(ModelTitle.short(modelLabel))", symbol: "cpu", run: { showModelPicker = true }),
          ComposerAction(title: "Delete widget", symbol: "trash", run: {
              guard let widget else { return }
              if !router.path.isEmpty { router.path.removeLast() }
