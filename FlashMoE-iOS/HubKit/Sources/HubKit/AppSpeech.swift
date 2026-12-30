@@ -32,17 +32,6 @@ public enum AppPlace: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// What it was called before: Siri and the models may still hear that.
-    public var was: String? {
-        switch self {
-        case .tonight: "Tonight"
-        case .offline: "Offline library"
-        case .exam: "Exam"
-        case .loose: "Loose ends"
-        default: nil
-        }
-    }
-
     /// What people call it, without "my" and "the".
     public var names: [String] {
         switch self {
