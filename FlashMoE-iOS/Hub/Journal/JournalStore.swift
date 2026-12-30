@@ -249,17 +249,17 @@ final class JournalStore {
     }
 
     /// Just deleted, and still to be had back.
-    private(set) var gone: JournalEntry?
+    @ObservationIgnored private var gone: JournalEntry?
     @ObservationIgnored private var goes: Task<Void, Never>?
 
-    /// Deletes an entry, with a few seconds to change your mind.
+    /// Deletes an entry, with a few seconds to change your mind: longer than AskStage's Undo is there.
     func take(_ id: UUID) {
         guard let e = entries.first(where: { $0.id == id }) else { return }
         letGo()
         remove(id, photos: false)
         gone = e
         goes = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(7))
             if !Task.isCancelled { self?.letGo() }
         }
     }

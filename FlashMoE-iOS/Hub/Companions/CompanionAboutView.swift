@@ -24,11 +24,7 @@ struct CompanionAboutView: View {
     /// The portrait's picks are out.
     @State private var showsLook = false
     @State private var isPast = false
-    /// What was just forgotten, and where it stood.
-    @State private var gone: Gone?
     @State private var problem: String?
-
-    private struct Gone: Equatable { let memory: Remembered; let at: Int }
 
     private var ask: AskModel { stage.model(for: .companionAbout(id)) }
 
@@ -64,17 +60,6 @@ struct CompanionAboutView: View {
         .softTop()
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
-        .overlay(alignment: .bottom) {
-            ZStack { if let g = gone { Toast(word: "Forgotten") { undo(g) }.id(g.memory.id) } }
-                .padding(.bottom, stage.height + Theme.Space.m)
-                .animation(Theme.Motion.pop, value: gone)
-                .clearOfFold()
-        }
-        .task(id: gone) {
-            guard gone != nil else { return }
-            try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled { gone = nil }
-        }
         .screenBackground()
         .navigationTitle(isPast ? companions.companion(id)?.name ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
@@ -133,19 +118,14 @@ struct CompanionAboutView: View {
                 } forget: {
                     guard let i = companions.companion(id)?.memories.firstIndex(where: { $0.id == m.id }) else { return }
                     Feel.tick()
-                    withAnimation(Theme.Motion.quick) { companions.update(id) { $0.memories.removeAll { $0.id == m.id } }; gone = Gone(memory: m, at: i) }
+                    withAnimation(Theme.Motion.quick) { companions.update(id) { $0.memories.removeAll { $0.id == m.id } } }
+                    stage.say("Forgotten") { withAnimation(Theme.Motion.quick) { companions.update(id) { $0.memories.insert(m, at: min(i, $0.memories.count)) } } }
                 }
             }
         }
         .animation(Theme.Motion.pop, value: c.memories.map(\.id))
     }
 
-    private func undo(_ g: Gone) {
-        withAnimation(Theme.Motion.quick) {
-            companions.update(id) { c in if !c.memories.contains(where: { $0.id == g.memory.id }) { c.memories.insert(g.memory, at: min(g.at, c.memories.count)) } }
-            gone = nil
-        }
-    }
 
     /// "2027-01-08" and "05-14" as people write them; when it was learned, for the rest.
     private static func day(_ m: Remembered) -> String {
