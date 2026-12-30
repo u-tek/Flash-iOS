@@ -585,6 +585,66 @@ struct ActionIcon: View {
     }
 }
 
+/// "…": what else can be done with the thing it stands beside.
+struct MoreMenu<Items: View>: View {
+    enum Ground {
+        /// on a row or a card
+        case none
+        /// on a picture
+        case picture
+        /// in a top bar, which has its own glass
+        case bar
+    }
+    var of: String? = nil
+    var ground = Ground.none
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        let isBar = ground == .bar, isOnPicture = ground == .picture
+        Menu { items() } label: {
+            if isBar { Image(systemName: "ellipsis") } else {
+                Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(isOnPicture ? .white : Theme.Palette.textSecondary)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(isOnPicture ? 0.55 : 0), in: Circle())
+                    .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton)
+                    .contentShape(Rectangle())
+            }
+        }
+        .accessibilityLabel(of.map { "More, \($0)" } ?? "More")
+    }
+}
+
+/// Where a model runs: on this phone, on the PC, or in the cloud.
+@MainActor enum ModelPlace {
+    case phone, pc, cloud
+    var symbol: String {
+        switch self {
+        case .phone: return "iphone"
+        case .pc: return "desktopcomputer"
+        case .cloud: return "cloud"
+        }
+    }
+    /// for VoiceOver
+    var name: String {
+        switch self {
+        case .phone: return "On this iPhone"
+        case .pc: return "On your PC"
+        case .cloud: return "In the cloud"
+        }
+    }
+
+    init(_ ref: ModelRef, _ providers: ProviderStore) {
+        if PCLink.shared.runs(ref) { self = .pc } else { self = providers.provider(ref.providerId)?.isCloud == true ? .cloud : .phone }
+    }
+
+    /// The mark before a model's name.
+    var mark: some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Palette.textSecondary)
+            .frame(width: 20).accessibilityLabel(name)
+    }
+}
+
 /// Copy, with a tick for a moment after.
 struct CopyIcon: View {
     let text: () -> String

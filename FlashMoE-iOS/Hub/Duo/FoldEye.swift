@@ -85,13 +85,13 @@ struct KnowsFold: ViewModifier {
 
 /// The pages stand here. One that slides in is laid out as if it had arrived.
 struct FoldStage: ViewModifier {
-    @Environment(\.fold) private var fold
+    @Environment(\.crease) private var crease
     @State private var here: CGRect?
 
     func body(content: Content) -> some View {
         content
             .environment(\.foldStage, here)
-            .onGeometryChange(for: CGRect?.self) { [isOn = fold.isOn] g in
+            .onGeometryChange(for: CGRect?.self) { [isOn = crease.isOn] g in
                 guard isOn else { return nil }
                 let f = g.frame(in: .global)
                 return CGRect(x: f.minX, y: 0, width: f.width, height: 0)   // how high it is changes with the keyboard
@@ -99,30 +99,32 @@ struct FoldStage: ViewModifier {
     }
 }
 
-/// The list down the left ends on the fold, so that it's as wide as the page beside it.
+/// The list down the left ends where the phone folds, so that it's as wide as the page beside it.
 struct FoldPane: ViewModifier {
-    @Environment(\.fold) private var fold
+    @Environment(\.crease) private var crease
     @State private var width: CGFloat?
 
     func body(content: Content) -> some View {
         content
             .environment(\.foldPane, width)
-            .onGeometryChange(for: CGFloat?.self) { [fold] g in
-                fold.way == .book ? g.sees(fold).half(.first, of: g.room) : nil
+            .onGeometryChange(for: CGFloat?.self) { [crease] g in
+                crease.way == .book ? g.sees(crease).half(.first, of: g.room) : nil
             } action: { width = $0 }
             .movesWithFold(width)
     }
 }
 
 private struct FromFold<T: Equatable & Sendable>: ViewModifier {
+    let flat: Bool
     let make: @Sendable (Fold, CGSize) -> T
     let to: (T) -> Void
-    @Environment(\.fold) private var fold
+    @Environment(\.fold) private var folded
+    @Environment(\.crease) private var crease
     @Environment(\.foldStage) private var stage
     @State private var isNew = true
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: T.self) { [fold, stage, make] g in
+        content.onGeometryChange(for: T.self) { [fold = flat ? crease : folded, stage, make] g in
             make(g.sees(fold, on: stage), g.size)
         } action: { now in
             guard isNew else { to(now); return }
@@ -154,8 +156,9 @@ extension View {
     func seesFold(_ to: @escaping (Fold) -> Void) -> some View { fromFold(Fold.self, { fold, _ in fold }, to: to) }
 
     /// The same, boiled down to what's needed: `to` only hears about it when that changes.
-    func fromFold<T: Equatable & Sendable>(_ type: T.Type, _ make: @escaping @Sendable (Fold, CGSize) -> T, to: @escaping (T) -> Void) -> some View {
-        modifier(FromFold(make: make, to: to))
+    /// - flat: where it would be folded counts as well while the phone lies flat.
+    func fromFold<T: Equatable & Sendable>(_ type: T.Type, flat: Bool = false, _ make: @escaping @Sendable (Fold, CGSize) -> T, to: @escaping (T) -> Void) -> some View {
+        modifier(FromFold(flat: flat, make: make, to: to))
     }
 
     /// How far the phone is open, for effects only: where things go follows from `\.fold`. It isn't

@@ -331,11 +331,8 @@ enum Theme {
         static let leadLong: CGFloat = 25
         /// a bar in an answer's chart
         static let bar: CGFloat = 8
-        /// the chat list beside the page (iPhone Duo unfolded)
+        /// the list beside the page on a wide screen that doesn't fold
         static let sideList: CGFloat = 340
-        /// how far it can be dragged, and where letting go folds it away
-        static let sideListRange: ClosedRange<CGFloat> = 290...430
-        static let sideListFolds: CGFloat = 170
         /// an answer's sources beside it, and one of their pages: about as wide as a phone
         static let sourceList: CGFloat = 220
         static let sourcePage: CGFloat = 390
