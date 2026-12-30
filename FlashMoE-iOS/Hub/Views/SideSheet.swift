@@ -139,13 +139,16 @@ struct SideTalkView: View {
             Text(InlineMarkdown.attributed(said.words)).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             ForEach(said.shown, id: \.self) { drawn($0).environment(\.askedFor, n.question) }
+            MoreMenu(of: n.question) { menu(n, message) }.padding(.leading, -Theme.Space.l).padding(.vertical, -Theme.Space.s)
         }
         .contentShape(Rectangle())
-        .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = InReply.plain(n.answer) }
-            Button("Make it a chat", systemImage: "bubble.left.and.text.bubble.right") { makeChat(from: n, message) }
-            Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { notes.remove(n.id, from: message) } }
-        }
+        .contextMenu { menu(n, message) }
+    }
+
+    @ViewBuilder private func menu(_ n: SideNote, _ message: UUID) -> some View {
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = InReply.plain(n.answer) }
+        Button("Make it a chat", systemImage: "bubble.left.and.text.bubble.right") { makeChat(from: n, message) }
+        Button("Delete", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.quick) { notes.remove(n.id, from: message) } }
     }
 
     private func running(_ a: PageAsk) -> some View {
@@ -296,7 +299,7 @@ struct SideLines: View {
                     HStack(spacing: Theme.Space.m) {
                         Hairline()
                         Button { open(from.id) } label: {
-                            Text("Split from “\(from.title)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).layoutPriority(1)
+                            Text("From “\(from.title)”").font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1).layoutPriority(1)
                                 .frame(minHeight: Theme.Size.iconButton)
                         }
                         .buttonStyle(.press)

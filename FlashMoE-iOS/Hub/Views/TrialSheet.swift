@@ -1,5 +1,5 @@
 /*
- * TrialSheet.swift — "What made it say that", from a reply's menu: what the answer was written
+ * TrialSheet.swift — "Which source mattered", from a reply's menu: what the answer was written
  * from and how many runs it takes, the runs, and then the answer with the sentences marked that
  * change without one of its sources. A tap on a sentence shows what it became, a tap on a
  * source shows its sentences. The runs are TrialDesk's (SourceTrials.swift).
@@ -221,7 +221,7 @@ struct TrialSheet: View {
                 if !s.url.isEmpty, let u = URL(string: s.url) {
                     Button { opened = u } label: {
                         Image(systemName: "arrow.up.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Palette.textSecondary)
-                            .frame(width: 36, height: 44).contentShape(Rectangle())
+                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
                     }
                     .buttonStyle(.press)
                     .accessibilityLabel("Open the page")
@@ -282,13 +282,18 @@ struct TrialLine: View {
         }
     }
 
-    private var words: String { desk.status(spot.id) ?? desk.troubles[spot.id] ?? desk.summary(spot.id) ?? "What made it say that" }
+    private var words: String { desk.status(spot.id) ?? desk.troubles[spot.id] ?? desk.summary(spot.id) ?? "Which source mattered" }
 }
 
 /// What can be looked into about a reply, from its menu.
 struct ReplyChecks {
     var trial: (() -> Void)?
     var opinion: (() -> Void)?
+
+    @MainActor @ViewBuilder var buttons: some View {
+        if let trial { Button("Which source mattered", systemImage: "text.magnifyingglass", action: trial) }
+        if let opinion { Button("Check in my books", systemImage: "books.vertical", action: opinion) }
+    }
 }
 
 /// The sheets those open.

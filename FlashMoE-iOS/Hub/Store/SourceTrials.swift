@@ -1,5 +1,5 @@
 /*
- * SourceTrials.swift — "What made it say that": an answer is written again by the same model,
+ * SourceTrials.swift — "Which source mattered": an answer is written again by the same model,
  * once with everything it had and once without each of its sources, one after another. What
  * each version changes is worked out in HubKit's SourceTrial; here is what an answer was
  * written from, the runs themselves, and their files.
@@ -415,7 +415,7 @@ final class TrialDesk {
         let time = isHere ? nil : BackgroundRun.moreTime("trial")
         usesPhone = isHere
         defer { usesPhone = false }
-        if isHere { BackgroundWork.shared.begin("trial", title: "What made it say that") }
+        if isHere { BackgroundWork.shared.begin("trial", title: "Which source mattered") }
         var well = true
         do {
             // the phone doesn't stand in: it has to be the same model

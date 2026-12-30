@@ -443,7 +443,7 @@ struct CompareView: View {
     @ViewBuilder private var list: some View {
         ForEach(session.others, id: \.self) { ref in
             let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: false, providers)
-            PaneRow(title: goes.name, symbol: goes.leaves ? "cloud" : "iphone", value: goes.leaves ? goes.price : nil) {
+            PaneRow(title: goes.name, symbol: ModelPlace(ref, providers).symbol, value: goes.leaves ? goes.price : nil) {
                 withAnimation(Theme.Motion.page) { session.add(ref) }
             }
         }
@@ -454,7 +454,7 @@ struct CompareView: View {
         ForEach(session.others, id: \.self) { ref in
             let goes = WhereItGoes.answer(ref, mode: .chat, focus: .web, tools: false, providers)
             Button { withAnimation(Theme.Motion.page) { pick(ref) } } label: {
-                Label(goes.name, systemImage: goes.leaves ? "cloud" : "iphone")
+                Label(goes.name, systemImage: ModelPlace(ref, providers).symbol)
                 if goes.leaves, let p = goes.price { Text(p) }
             }
         }
@@ -500,7 +500,7 @@ private struct CompareCard<Choices: View, More: View>: View {
             HStack(spacing: Theme.Space.s) {
                 Menu { choices() } label: {
                     HStack(spacing: Theme.Space.s) {
-                        Circle().fill(isCloud ? Theme.Palette.cloudDot : Theme.Palette.phoneDot).frame(width: 7, height: 7).accessibilityLabel(isCloud ? "Cloud" : "Phone")
+                        ModelPlace(column.ref, providers).mark
                         Text(ModelTitle.short(column.label)).font(Theme.Typography.rowTitle).foregroundStyle(Theme.Palette.text).lineLimit(1)
                     }
                     .frame(minHeight: Theme.Size.iconButton)
@@ -538,18 +538,13 @@ private struct CompareCard<Choices: View, More: View>: View {
 
     @ViewBuilder private var answer: some View {
         if let m = column.reply {
-            MessageView(message: m, asked: asked, isStreaming: column.state == .running, onPreview: onPreview)
+            MessageView(message: m, asked: asked, isStreaming: column.state == .running, hasButtons: column.state == .done, onPreview: onPreview)
         }
         if let e = column.error {
             TroubleLine(text: e, trouble: nil, fix: nil)
             Button("Again", action: onAgain).buttonStyle(.pillQuiet)
         }
         more()
-    }
-
-    private var isCloud: Bool {
-        if case .cloud = WhereItGoes.place(of: column.ref, providers) { return true }
-        return false
     }
 
     @ViewBuilder private var time: some View {

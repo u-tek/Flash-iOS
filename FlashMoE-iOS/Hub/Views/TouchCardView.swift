@@ -78,7 +78,12 @@ struct TouchCardView: View {
     var body: some View {
         let page = book.pages[id] ?? .init(), v = card.values(page.set)
         VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            if let t = card.title { Text(t).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader) }
+            HStack(spacing: 0) {
+                if let t = card.title { Text(t).font(Theme.Typography.heading).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader) }
+                Spacer(minLength: 0)
+                MoreMenu(of: card.title) { menu(page) }
+            }
+            .padding(.vertical, -Theme.Space.m).padding(.trailing, -Theme.Space.m)
             ForEach(Array(grouped.enumerated()), id: \.offset) { _, g in
                 if g.count > 1 {
                     // results side by side
@@ -92,10 +97,12 @@ struct TouchCardView: View {
         .padding(Theme.Space.xl)
         .background(Theme.Palette.card, in: RoundedRectangle(cornerRadius: Theme.Radius.group, style: .continuous))
         .animation(Theme.Motion.quick, value: v)
-        .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = card.state(page.set) }
-            if !page.set.isEmpty || !page.ticked.isEmpty { Button("Start again", systemImage: "arrow.counterclockwise") { book.change(id) { $0 = .init() } } }
-        }
+        .contextMenu { menu(page) }
+    }
+
+    @ViewBuilder private func menu(_ page: TouchBook.Page) -> some View {
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = card.state(page.set) }
+        if !page.set.isEmpty || !page.ticked.isEmpty { Button("Start again", systemImage: "arrow.counterclockwise") { book.change(id) { $0 = .init() } } }
     }
 
     /// Results that follow each other stand together.
@@ -198,7 +205,7 @@ struct TouchCardView: View {
                                 .multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                         }
-                        .frame(minHeight: 40).contentShape(Rectangle())
+                        .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
                     }
                     .buttonStyle(.press).accessibilityAddTraits(isDone ? .isSelected : [])
                 }

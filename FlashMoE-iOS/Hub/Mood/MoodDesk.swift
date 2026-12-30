@@ -24,9 +24,8 @@ import LocalEngines
 final class MoodDesk {
     static let shared = MoodDesk()
 
-    /// The chat whose sliders are out, and how much of the page they cover.
+    /// The chat whose sliders are out.
     private(set) var open: UUID?
-    var height: CGFloat = 0
     /// The model that's being found out about (MoodFiles' name for it), and how far along it is.
     private(set) var finding: Finding?
     struct Finding: Equatable { var name: String; var part: Double }
@@ -73,8 +72,6 @@ final class MoodDesk {
     }
 
     // MARK: Out and away
-
-    func isOut(_ c: Conversation?) -> Bool { c != nil && open == c?.id && has(c) }
 
     func show(_ chat: UUID) {
         failed = nil
@@ -136,7 +133,7 @@ final class MoodDesk {
         if finding != nil { try? await Task.sleep(for: .seconds(1)) }
     }
 
-    private static let cannot = LocalEngineError("This model’s mood can’t be changed.")
+    private static let cannot = LocalEngineError("This model’s tone can’t be changed.")
 
     private func learn(_ m: LocalModel, _ name: String) async throws {
         try await LocalModelProvider(model: m, engine: HubServices.shared.engine).open()

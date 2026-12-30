@@ -250,7 +250,7 @@ final class ModelShelf {
         case .found(let m):
             do {
                 let o = try await options(m.id)
-                guard let v = best(o) else { return o.problem ?? "None of its files run on this phone" }
+                guard let v = best(o) else { return o.problem ?? "None of its files run on this iPhone" }
                 return get(v.entry)
             } catch { return Trouble.from(error)?.line ?? error.localizedDescription }
         }

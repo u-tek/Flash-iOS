@@ -15,8 +15,9 @@ struct MessageView: View {
     /// The question this answers: its reply then starts with the short answer in large type.
     var asked: String? = nil
     var isStreaming: Bool = false
-    /// the last message: only it shows Share / Copy / Rewrite under it
     var isLatest = false
+    /// its buttons are out: the row under a reply, the pencil beside your newest message
+    var hasButtons = false
     /// the button by what went wrong with it
     var fix: Fix? = nil
     var onPreview: ((String, String) -> Void)? = nil
@@ -82,19 +83,30 @@ struct MessageView: View {
                 .frame(maxWidth: 300, alignment: isHeading ? .leading : .trailing)
             }
             if !message.text.isEmpty {
-                Text(Touched.shown(message.text))
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.leading)
-                    .userBubble()
+                HStack(spacing: 0) {
+                    if !isHeading { pencil }
+                    Text(Touched.shown(message.text))
+                        .textSelection(.enabled)
+                        .multilineTextAlignment(.leading)
+                        .userBubble()
+                    if isHeading { pencil }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: isHeading ? .leading : .trailing)
-        .padding(.leading, isHeading ? 0 : 40)
+        .padding(.leading, isHeading || canEdit ? 0 : 40)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
-            if let onEdit { Button("Edit and resend", systemImage: "pencil", action: onEdit) }
-            if let onBranch { Button("Split from here", systemImage: "arrow.triangle.branch", action: onBranch) }
+            if let onEdit { Button("Edit", systemImage: "pencil", action: onEdit) }
+            if let onBranch { Button("New chat from here", systemImage: "arrow.triangle.branch", action: onBranch) }
         }
+    }
+
+    private var canEdit: Bool { hasButtons && onEdit != nil }
+
+    /// Puts the message back into the ask box.
+    @ViewBuilder private var pencil: some View {
+        if canEdit, let onEdit { ActionIcon(symbol: "pencil", label: "Edit", action: onEdit) }
     }
 
     // MARK: assistant
@@ -119,9 +131,11 @@ struct MessageView: View {
             if message.ways != nil, !isStreaming { WaysLine(message: message) }
             if !isStreaming, report != nil || !ReplyText.isCut(message.text, asked: lead, brief: brief) {
                 if !sources.isEmpty, !room, report == nil { SourcesSection(sources: sources, of: message.id, space: space) { openURL = $0 } }
-                if isLatest, !widgetChat {
-                    if !isSealed { ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat) }
-                    footer
+                if isLatest, !widgetChat, !isSealed {
+                    ProfileButtons(spot: .answer, answer: message.text, chat: AskStage.shared.model(for: HubServices.shared.router.path.last).chat)
+                }
+                if hasButtons, !widgetChat, !message.text.isEmpty || onRegenerate != nil {
+                    ReplyRow(words: words, shares: !isAfterDark, again: onRegenerate) { menu }
                 }
             }
         }
@@ -138,21 +152,38 @@ struct MessageView: View {
         .sheet(isPresented: $likeMe) { LikeMeSheet(text: words) }
         .sheet(isPresented: $showsMemories) { MemoriesUsedSheet(ids: message.memories ?? []) }
         .contextMenu {
-            Section(metaLine) {
+            WhenOpened {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = words }
-                if !message.text.isEmpty, !isAfterDark { ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") } }
                 if let onRegenerate { Button("Rewrite", systemImage: "arrow.clockwise", action: onRegenerate) }
-                if let onRegenerateWith { Button("Rewrite with another model…", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
-                if let onSide, !isAfterDark { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
-                if let onQuiz, !isAfterDark { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
-                if let f = checks.trial, !isAfterDark { Button("What made it say that", systemImage: "text.magnifyingglass", action: f) }
-                if let f = checks.opinion, !isAfterDark { Button("Second opinion", systemImage: "books.vertical", action: f) }
-                if let onBranch { Button("Split from here", systemImage: "arrow.triangle.branch", action: onBranch) }
-                if MyStyle.shared.trained != nil, !isAfterDark, (1...1500).contains(message.text.count) { Button(SettingsDesk.name("style"), systemImage: "pencil.line") { likeMe = true } }
-                if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
-                Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) }
-                if let report { Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
+                if !message.text.isEmpty, !isAfterDark { ShareLink(item: words) { Label("Share", systemImage: "square.and.arrow.up") } }
+                menu
             }
+        }
+    }
+
+    /// The rest of what can be done with a reply: behind its "…", and when it's held. After dark nothing goes on from it.
+    @ViewBuilder private var menu: some View {
+        let wrote = [message.modelLabel, message.why].compactMap { $0 }.joined(separator: ", ")
+        let likesMe = MyStyle.shared.trained != nil && !isAfterDark && (1...1500).contains(message.text.count)
+        let rewrites = onRegenerateWith != nil || likesMe
+        if rewrites {
+            Section(wrote) {
+                if let onRegenerateWith { Button("Rewrite with another model", systemImage: "arrow.up.arrow.down", action: onRegenerateWith) }
+                if likesMe { Button("Rewrite like me", systemImage: "pencil.line") { likeMe = true } }
+            }
+        }
+        Section(rewrites ? "" : wrote) {
+            if let onSide, !isAfterDark { Button("Ask on the side", systemImage: "text.bubble", action: onSide) }
+            if let onBranch { Button("New chat from here", systemImage: "arrow.triangle.branch", action: onBranch) }
+            if let onQuiz, !isAfterDark { Button("Quiz me on this", systemImage: "questionmark.square", action: onQuiz) }
+        }
+        Section {
+            if !isAfterDark { checks.buttons }
+            if !message.text.isEmpty { Button("Read aloud", systemImage: "speaker.wave.2") { Speech.shared.speak(message.text, sealed: isSealed) } }
+        }
+        Section {
+            if usesMemories { Button("Memories used", systemImage: "brain.head.profile") { showsMemories = true } }
+            if let report { Button("Make a podcast", systemImage: "person.2.wave.2") { TalkMaker.shared.start(report: report, room: room) } }
         }
     }
 
@@ -238,31 +269,6 @@ struct MessageView: View {
         }
     }
 
-    private var footer: some View {
-        HStack(spacing: Theme.Space.xs) {
-            if !message.text.isEmpty {
-                if !isAfterDark {
-                    ShareLink(item: words) { ActionIcon.icon("square.and.arrow.up") }
-                        .buttonStyle(.press)
-                        .accessibilityLabel("Share")
-                }
-                CopyIcon { words }
-            }
-            if let onRegenerate { ActionIcon(symbol: "arrow.clockwise", label: "Rewrite", action: onRegenerate) }
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, -13)   // the icon, not its 44 pt target, lines up with the text
-    }
-
-    /// The model and its speed, at the top of the long-press menu.
-    private var metaLine: String {
-        var bits: [String] = []
-        if let label = message.modelLabel { bits.append(label) }
-        if let tps = message.tokensPerSecond, tps > 0 { bits.append(String(format: "%.1f tok/s", tps)) }
-        if let w = message.why { bits.append(w) }
-        return bits.joined(separator: " · ")
-    }
-
     // MARK: tool message (only images are shown; text results show under the call)
 
     @ViewBuilder
@@ -278,6 +284,57 @@ struct MessageView: View {
             }
         }
     }
+}
+
+/// Under a reply that's done: what's done with it most, and "…" for the rest.
+struct ReplyRow<Rest: View>: View {
+    /// what's copied; empty: nothing was said
+    let words: String
+    /// what's shared, when that's more
+    var shared: String?
+    var shares = true
+    var againName = "Rewrite"
+    let again: (() -> Void)?
+    @ViewBuilder let rest: () -> Rest
+    @State private var isCopied = false
+
+    var body: some View {
+        HStack(spacing: Theme.Space.l) {
+            if !words.isEmpty {
+                button("Copy", isCopied ? "checkmark" : "doc.on.doc") {
+                    UIPasteboard.general.string = words
+                    isCopied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); isCopied = false }
+                }
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityLabel(isCopied ? "Copied" : "Copy")
+            }
+            if let again { button(againName, "arrow.clockwise", again) }
+            if !words.isEmpty, shares { ShareLink(item: shared ?? words) { face("Share", "square.and.arrow.up") }.buttonStyle(.press) }
+            MoreMenu { WhenOpened(content: rest) }
+        }
+        .padding(.bottom, -Theme.Space.l)   // its tap areas are taller than its words
+    }
+
+    private func button(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { face(title, symbol) }.buttonStyle(.press)
+    }
+
+    private func face(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: Theme.Space.s) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .medium))
+            Text(title).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.textSecondary)
+        .frame(minHeight: Theme.Size.iconButton)
+        .contentShape(Rectangle())
+    }
+}
+
+/// What's in a menu, worked out when it's looked at and not with every reply that's drawn.
+struct WhenOpened<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
 
 /// How long each reply thought for, while the app is open.
@@ -442,18 +499,21 @@ struct GeneratedImageView: View {
                 .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
                 .modifier(GrowsFrom(id: attachment.id, space: space, radius: Theme.Radius.tile))
                 .onTapGesture { show = PictureShow(attachment) }
-                .contextMenu {
-                    ShareLink(item: file)
-                    Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(attachment) }
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.image = PictureFiles.image(attachment) }
-                    if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { HubServices.shared.router.film(attachment) } }
-                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = attachment }
-                }
+                .contextMenu { menu(file) }
+                .overlay(alignment: .topTrailing) { MoreMenu(of: "picture", ground: .picture) { menu(file) } }
                 .deletesPicture($deleting) { store.deletePicture($0) }
                 .pictureViewer($show, from: space)
         } else {
             AttachmentChip(attachment: attachment)
         }
+    }
+
+    @ViewBuilder private func menu(_ file: URL) -> some View {
+        ShareLink(item: file)
+        Button("Save to Photos", systemImage: "square.and.arrow.down") { PictureFiles.saveToPhotos(attachment) }
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.image = PictureFiles.image(attachment) }
+        if PCLink.shared.pc != nil { Button("Make a video", systemImage: "film") { HubServices.shared.router.film(attachment) } }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = attachment }
     }
 }
 

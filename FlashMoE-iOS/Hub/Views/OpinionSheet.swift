@@ -1,5 +1,5 @@
 /*
- * OpinionSheet.swift — "Second opinion", from a reply's menu: its sentences that state facts,
+ * OpinionSheet.swift — "Check in my books", from a reply's menu: its sentences that state facts,
  * each with the passage the books on the phone have about it, word for word, or "Not found".
  * It never says that a sentence is wrong. The looking up is BookOpinion's.
  */

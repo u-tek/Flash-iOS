@@ -138,14 +138,14 @@ enum Seal {
     }
 
     private static func say(_ to: ModelRef?) {
-        AskStage.shared.say(to.map { word($0) } ?? "Sealed. There’s no model on this phone")
+        AskStage.shared.say(to.map { word($0) } ?? "Private. There’s no model on this iPhone")
     }
     /// That a chat has another model now.
     static func word(_ to: ModelRef) -> String { "\(ModelTitle.short(hub.providers.label(to))) answers this chat" }
 
     /// Opens it again: a finger on its switch, and nothing else. One that's After dark stays as it is.
     static func open(byHand chat: UUID) {
-        guard hub.store.conversation(chat)?.isDark != true else { AskStage.shared.say("This chat stays sealed"); return }
+        guard hub.store.conversation(chat)?.isDark != true else { AskStage.shared.say("This chat stays private"); return }
         MemoryStore.shared.passOver(chat)
         LooseEndDesk.shared.passOver(chat)
         hub.store.openAgain(chat)
