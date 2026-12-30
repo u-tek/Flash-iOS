@@ -127,10 +127,10 @@ struct FileThing: Identifiable {
 
 // MARK: - its tile
 
-/// A square: the picture itself, or a symbol, a name and one short line.
+/// The picture itself, or a symbol, a name and one short line.
 struct FileTile: View {
     static var radius: CGFloat { Theme.Radius.group }
-    static var columns: [GridItem] { [GridItem(.adaptive(minimum: 108, maximum: 190), spacing: Theme.Space.m)] }
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 150
 
     var symbol: String
     var title: String
@@ -149,7 +149,7 @@ struct FileTile: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .frame(height: height)
             .overlay {
                 if let image {
                     FilePicture(file: image, side: 170)
@@ -157,9 +157,9 @@ struct FileTile: View {
                     VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                         Image(systemName: symbol).font(.system(size: 24, weight: .light)).foregroundStyle(Theme.Palette.textSecondary)
                         Spacer(minLength: 0)
-                        Text(title).font(Theme.Typography.label).foregroundStyle(Theme.Palette.text).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(title).font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text).lineLimit(2).multilineTextAlignment(.leading)
                         if !detail.isEmpty {
-                            Text(detail).font(Theme.Typography.tiny).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
+                            Text(detail).font(Theme.Typography.meta).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
                                 .contentTransition(.numericText())
                         }
                     }
@@ -172,6 +172,38 @@ struct FileTile: View {
             .contentShape(shape)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
+    }
+}
+
+/// The tiles in a grid. On the open phone each side of the fold has two columns of its own.
+struct FileGrid<Content: View>: View {
+    @ViewBuilder let content: Content
+    /// How wide the two sides are, with the strip between them in the middle.
+    @State private var sides: [CGFloat] = []
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: Theme.Space.m) { content }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .fromFold([CGFloat].self, flat: true, { own, size in
+                guard own.way == .book, let s = own.sides(of: CGRect(origin: .zero, size: size)) else { return [] }
+                return [s.first.width, own.frame.width, s.second.width]
+            }, to: { sides = $0 })
+            .movesWithFold(sides)
+    }
+
+    private var columns: [GridItem] {
+        let gap = Theme.Space.m
+        guard sides.count == 3 else { return [GridItem(.adaptive(minimum: 140), spacing: gap)] }
+        let left = GridItem.Size.fixed((sides[0] - gap) / 2), right = GridItem.Size.fixed((sides[2] - gap) / 2)
+        return [GridItem(left, spacing: gap), GridItem(left, spacing: sides[1]), GridItem(right, spacing: gap), GridItem(right)]
+    }
+}
+
+extension View {
+    /// What can be done with a tile: behind the "…" in its corner, and by holding it.
+    func tileMenu<Items: View>(_ t: FileThing, @ViewBuilder _ items: @escaping () -> Items) -> some View {
+        contextMenu(menuItems: items)
+            .overlay(alignment: .topTrailing) { MoreMenu(of: t.title, ground: t.image == nil ? .none : .picture, items: items).padding(Theme.Space.xs) }
     }
 }
 
@@ -189,30 +221,41 @@ struct FilterRow<T: Hashable & Identifiable>: View {
             ScrollView(.horizontal) {
                 HStack(spacing: Theme.Space.s) {
                     ForEach(all) { k in
-                        let on = k == picked
-                        Button {
-                            Feel.tick()
-                            withAnimation(Theme.Motion.quick) { picked = k; to.scrollTo(k.id) }
-                        } label: {
-                            Text(name(k)).font(Theme.Typography.label)
-                                .foregroundStyle(on ? Theme.Palette.onProminent : Theme.Palette.text)
-                                .padding(.horizontal, Theme.Space.l).frame(height: 36)
-                                .background {
-                                    if on { Pill().fill(Theme.Palette.prominent).matchedGeometryEffect(id: "on", in: mark) }
-                                    else { Pill().fill(Theme.Palette.surface) }
-                                }
-                                .padding(.vertical, Theme.Space.xs)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.press)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                        .id(k.id)
+                        FilterPill(name: name(k), isOn: k == picked, mark: mark) { picked = k; to.scrollTo(k.id) }
+                            .id(k.id)
                     }
                 }
                 .padding(.horizontal, Theme.Space.page)
             }
             .scrollIndicators(.hidden)
         }
+    }
+}
+
+/// One of them.
+struct FilterPill: View {
+    let name: String
+    let isOn: Bool
+    let mark: Namespace.ID
+    let pick: () -> Void
+
+    var body: some View {
+        Button {
+            Feel.tick()
+            withAnimation(Theme.Motion.quick) { pick() }
+        } label: {
+            Text(name).font(Theme.Typography.label)
+                .foregroundStyle(isOn ? Theme.Palette.onProminent : Theme.Palette.text)
+                .padding(.horizontal, Theme.Space.l).frame(minHeight: 36)
+                .background {
+                    if isOn { Pill().fill(Theme.Palette.prominent).matchedGeometryEffect(id: "on", in: mark) }
+                    else { Pill().fill(Theme.Palette.surface) }
+                }
+                .padding(.vertical, Theme.Space.xs)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -286,7 +329,7 @@ struct WorkspaceView: View {
 
     var body: some View {
         ScrollView {
-            FoldGrid(columns: FileTile.columns, least: 106, gap: Theme.Space.m, spacing: Theme.Space.m) {
+            FileGrid {
                 ForEach(things) { t in
                     Group {
                         if let url = t.file {
@@ -298,12 +341,10 @@ struct WorkspaceView: View {
                         }
                     }
                     .buttonStyle(.press)
-                    .contextMenu {
-                        if let url = t.file { ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") } }
-                        if inPages, let url = t.file, FileRef.reads(url) {
-                            Button("Talk it through", systemImage: "person.2.wave.2") { TalkMaker.shared.start(file: FileRef(url), room: room) }
+                    .tileMenu(t) {
+                        if let url = t.file { FileActions(file: FileRef(url), asks: inPages) { deleting = t } } else {
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                         }
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                     }
                     .transition(.scale(scale: 0.86).combined(with: .opacity))
                 }
@@ -311,7 +352,9 @@ struct WorkspaceView: View {
             .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
             .animation(Theme.Motion.pane, value: things.map(\.id))
         }
-        .overlay { if things.isEmpty { NothingYet("No files yet") } }
+        .overlay {
+            if things.isEmpty { Button("Add files", systemImage: "plus") { importing = true }.buttonStyle(.pillQuiet).clearOfFold(at: .center) }
+        }
         .padding(.trailing, inPages ? stage.model(for: .folder(dir)).column : 0)
         .softTop()
         .screenBackground()
@@ -320,8 +363,8 @@ struct WorkspaceView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Add files", systemImage: "doc.badge.plus") { importing = true }
-                    Button("New folder", systemImage: "folder.badge.plus") { naming = true }
+                    Button("Files", systemImage: "doc.badge.plus") { importing = true }
+                    Button("Folder", systemImage: "folder.badge.plus") { naming = true }
                 } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Add")
             }
