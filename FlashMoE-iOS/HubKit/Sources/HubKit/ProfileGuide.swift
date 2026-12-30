@@ -151,7 +151,7 @@ public enum ProfileGuide {
         if let s = p.home.start { home.append("opens on \(p.title(of: s))") }
         if let n = p.home.show?.count { home.append("\(n) \(n == 1 ? "thing" : "things") on it") }
         if p.home.greeting != nil { home.append("its own greeting") }
-        if !home.isEmpty { out.append(("home", home.joined(separator: ", "))) }
+        if !home.isEmpty { out.append(("start", home.joined(separator: ", "))) }
         var places = p.places.names.sorted { $0.key < $1.key }.map { "\(place($0.key)) is \($0.value)" }
         if !p.places.hide.isEmpty { places.append("without \(p.places.hide.sorted().map(place).joined(separator: ", "))") }
         if !places.isEmpty { out.append(("places", places.joined(separator: ", "))) }

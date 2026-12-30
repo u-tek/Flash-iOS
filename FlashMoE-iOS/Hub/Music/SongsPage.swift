@@ -68,10 +68,7 @@ struct SongsPage: View {
                 Button("Save") { shelf.rename(s.id, name) }
                 Button("Cancel", role: .cancel) {}
             }
-            .alert("Delete this song?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { s in
-                Button("Delete", role: .destructive) { withAnimation(Theme.Motion.quick) { shelf.delete(s.id) } }
-                Button("Cancel", role: .cancel) {}
-            }
+            .asksToDelete($deleting, name: \.title) { s in withAnimation(Theme.Motion.quick) { shelf.delete(s.id) } }
             .onAppear(perform: begin)
             .onChange(of: downloads.activeDownload?.status) { maker.prepare() }
             .onChange(of: maker.problem) { _, p in problem = p }
@@ -84,7 +81,7 @@ struct SongsPage: View {
             .onChange(of: fold.way) { isBack = false }
             .onDisappear {
                 ask.isAway = false
-                // Pictures has the same ask box, and a "Help me" that any model may answer
+                // Pictures has the same ask box, and a "Write the prompt" that any model may answer
                 if isPrivate, !maker.isBusy, !ask.text.isEmpty { asked = ask.text; ask.text = "" }
             }
     }
@@ -417,7 +414,6 @@ private struct SongChips: View {
     /// asks what it should be, and writes all of it
     let onHelp: () -> Void
     @State private var unfolded = false
-    private static let height: CGFloat = 38
 
     var body: some View {
         HStack(spacing: 0) {
@@ -435,34 +431,19 @@ private struct SongChips: View {
             } else {
                 chip(Songs.name(length: Songs.nearest(length))) { unfold(true) }.accessibilityLabel("Length, \(Songs.name(length: Songs.nearest(length)))")
                 chip("Lyrics", on: hasLyrics, action: onLyrics)
-                chip("Help me", action: onHelp).accessibilityHint("Asks a few questions and writes the song down")
+                chip("Write the prompt", action: onHelp)
             }
         }
-        .padding(3)
-        .fixedSize(horizontal: !unfolded, vertical: true)
-        .clipShape(Pill())
-        .glassPane((Self.height + 6) / 2)
-        .frame(maxWidth: 680, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Theme.Space.askBox)
-        .padding(.bottom, Theme.Space.s)
+        .createChips()
         .sensoryFeedback(.selection, trigger: length)
     }
 
     private func unfold(_ on: Bool) { withAnimation(Theme.Motion.pop) { unfolded = on } }
 
     private func chip(_ title: String, on: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(Theme.Typography.line.weight(on ? .semibold : .medium)).monospacedDigit().lineLimit(1)
-                .foregroundStyle(Theme.Palette.text)
-                .padding(.horizontal, Theme.Space.l)
-                .frame(height: Self.height)
-                .background(on ? Theme.Palette.selected : .clear, in: Pill())
-                .contentShape(Pill())
-        }
-        .buttonStyle(.press)
-        .fixedSize()
-        .accessibilityAddTraits(on ? .isSelected : [])
+        CreateChip(title: title, action: action)
+            .background(on ? Theme.Palette.selected : .clear, in: Pill())
+            .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

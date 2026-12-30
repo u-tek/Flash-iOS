@@ -24,7 +24,9 @@ struct HubChatView: View {
     @State private var trial: TrialSpot?
     @State private var opinion: OpinionSpot?
     @State private var shelf = SiteShelf.shared
-    @State private var editing: UUID?
+    /// what the menu behind "…" opens
+    @State private var list = InboxState()
+    @State private var writing: PromptDraft?
     @State private var work = LiveWork.shared
     @State private var stage = AskStage.shared
     /// the turn being read
@@ -104,20 +106,17 @@ struct HubChatView: View {
             if room, !ask.sources.isEmpty, ask.stop == nil, ask.site == nil, ask.beside == nil, ask.drawn == nil, !ask.hasTabs {
                 ToolbarItem(placement: .topBarTrailing) { SourceListButton(sources: ask.sources) }
             }
-            if hasPanel || !listOpen, router.path.count == 1, widget == nil {   // else the list beside it has the button
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { router.newChat() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New chat")
-                }
-            }
             if widget == nil {   // a widget's chat has the widget's name
-                ModelBar(column: ask.column) {
+                // else the list beside it has the button, or there's a way back
+                ModelBar(column: ask.column, newChat: (hasPanel || !listOpen || ask.isSplit) && router.path.count == 1) {
                     ModelName(selection: chatModel, auto: auto, chat: conversationId) { showModelPicker = true }
                         .environment(\.isSealed, isSealed).environment(\.isAfterDark, isDark)
                 } more: { isBar in
-                    ChatMore(chat: conversationId, isBar: isBar)
+                    ChatMore(chat: conversationId, isBar: isBar, list: list, writing: $writing)
                 }
             }
         }
+        .modifier(ChatMoreSheets(chat: conversationId, list: list, writing: $writing))
         .sheet(isPresented: $showModelPicker) {
             ModelsSheet(selection: chatModel).environment(\.isSealed, isSealed)
         }
@@ -172,16 +171,17 @@ struct HubChatView: View {
             a.onSend = send
             a.context = { (conversation?.messages.suffix(6) ?? []).map(\.text).joined(separator: "\n") }
             a.onTyping = { t in
-                guard a.mode == .chat, editing == nil else { return }
+                guard a.mode == .chat, a.editing == nil else { return }
                 runner.typing(t, in: conversationId, attachments: a.attachments)
             }
             a.onCursor = {
-                guard a.mode == .chat, editing == nil else { return }
+                guard a.mode == .chat, a.editing == nil else { return }
                 runner.typing("", in: conversationId, attachments: a.attachments, cursor: true)
             }
             a.onStop = { runner.stop() }
             a.onVoice = { stage.takeCursorOut(); VoiceStage.shared.start(conversationId) }
             a.chips = { [weak a] typing in
+                if let a, a.editing != nil { return [AskChip(title: "Stop editing", symbol: "xmark") { a.editing = nil; a.text = a.wasTyped }] }
                 if let p = conversation?.profileId { return ProfileChat.chips(p, conversationId, typing) }
                 return a.flatMap { m in m.site.map { SiteTalk.chips(m, site: $0, typing) } } ?? MoodDesk.shared.chip(conversation)
             }
@@ -240,7 +240,7 @@ struct HubChatView: View {
                             },
                             onRegenerate: rewrites ? { rewrite(m.id) } : nil,
                             onRegenerateWith: rewrites && m.role == .assistant ? { rewriting = m.id; showRegenPicker = true } : nil,
-                            onEdit: running ? nil : { editing = m.id; ask.text = m.text; stage.putCursorIn() },
+                            onEdit: running ? nil : { edit(m) },
                             onBranch: running || widget != nil || profile != nil ? nil : m.role == .assistant ? { branch(at: i) } : m.role == .user ? { anotherWay(m) } : nil,
                             onSide: m.role == .assistant && !(isActive && last) && !m.text.isEmpty && widget == nil && profile == nil ? { askAside(m.id) } : nil,
                             onQuiz: isActive && last ? nil : quiz(about: m),
@@ -363,6 +363,14 @@ struct HubChatView: View {
         }
     }
 
+    /// The question comes into the box to be sent again; what was typed there waits.
+    private func edit(_ m: Message) {
+        if ask.editing == nil { ask.wasTyped = ask.text }
+        ask.editing = m.id
+        ask.text = m.text
+        stage.putCursorIn()
+    }
+
     /// The chat up to this question, with the question in the box to put another way.
     private func anotherWay(_ m: Message) {
         guard let id = store.split(conversationId, before: m.id) else { return }
@@ -401,7 +409,7 @@ struct HubChatView: View {
     }
 
     private func send() {
-        let text = ask.text, atts = ask.attachments, mode = ask.mode
+        let text = ask.text, atts = ask.attachments, mode = ask.mode, editing = ask.editing
         if editing != nil, runner.isRunning { return }   // it changes the chat the reply is for
         if editing == nil, atts.isEmpty, mode == .search || mode == .chat, AppDesk.shared.obey(text, chat: conversationId) != nil {
             ask.text = ""; stage.takeCursorOut(); stage.sent()
@@ -417,8 +425,8 @@ struct HubChatView: View {
         stage.sent()
         router.lastInteraction = Date()
         if let id = editing {
-            editing = nil
-            runner.edit(id, newText: text, in: conversationId)
+            ask.editing = nil; ask.text = ask.wasTyped
+            runner.edit(id, newText: text, adding: atts, in: conversationId)
             return
         }
         runner.submit(text, attachments: atts, mode: mode, in: conversationId)
@@ -426,7 +434,7 @@ struct HubChatView: View {
 
     /// What can be done with the widget, in the + menu.
     private var widgetActions: [ComposerAction] {
-        [ComposerAction(title: ModelTitle.short(modelLabel), symbol: "cpu", run: { showModelPicker = true }),
+        [ComposerAction(title: "Model: \(ModelTitle.short(modelLabel))", symbol: "cpu", run: { showModelPicker = true }),
          ComposerAction(title: "Delete widget", symbol: "trash", run: {
              guard let widget else { return }
              if !router.path.isEmpty { router.path.removeLast() }

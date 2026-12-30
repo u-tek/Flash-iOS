@@ -116,12 +116,8 @@ struct LearnWall: View {
     private func day(_ d: LearnDay) -> some View {
         let words = d.events.filter { $0.what == .word }, rest = d.events.filter { $0.what != .word }, any = find.isEmpty || d.events.contains { fits($0, d, find) }
         return VStack(alignment: .leading, spacing: Theme.Space.m) {
-            HStack {
-                Text(name(d)).font(LearnLook.words(17)).fontWeight(.semibold).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Theme.Space.m)
-                MoreMenu(of: name(d)) { ForEach(d.events) { drop($0) } }
-            }
-            .opacity(any ? 1 : 0.13)
+            Text(name(d)).font(LearnLook.words(17)).fontWeight(.semibold).foregroundStyle(Theme.Palette.text).accessibilityAddTraits(.isHeader)
+                .opacity(any ? 1 : 0.13)
             if !words.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: isApart ? 150 : 100), spacing: Theme.Space.m, alignment: .topLeading)], alignment: .leading, spacing: Theme.Space.xl) {
                     ForEach(words) { e in

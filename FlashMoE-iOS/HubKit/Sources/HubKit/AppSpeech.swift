@@ -149,6 +149,8 @@ public struct AppSpeech: Sendable {
     /// profiles, and the pages of the one that's on
     public var profiles: [Choice]
     public var pages: [Choice]
+    /// said in a chat that has begun, where a page's name alone is about what's in it
+    public var inTalk = false
 
     public init(settings: [SettingEntry] = SettingsIndex.all, choices: [String: [Choice]] = [:], models: [Choice] = [], own: [Choice] = [],
                 profiles: [Choice] = [], pages: [Choice] = []) {
@@ -302,12 +304,12 @@ public struct AppSpeech: Sendable {
         case "unpin this chat", "unpin the chat", "unpin chat": return .chat(.unpin)
         case "archive this chat", "archive the chat", "archive chat", "put this chat away": return .chat(.archive)
         case "delete this chat", "delete the chat", "delete chat": return .chat(.delete)
-        case "make this chat private", "make the chat private", "make this private", "turn on private", "turn private on", "switch on private", "switch private on",
+        case "make this chat private", "make the chat private", "turn on private", "turn private on", "switch on private", "switch private on",
              "seal this chat", "seal the chat", "seal chat": return .chat(.seal)
         case "turn off private", "turn private off", "switch off private", "switch private off", "unseal this chat", "unseal the chat", "unseal chat": return .chat(.unseal)
-        case "what was sent": return .show("privacy.outbox")
-        case "offline books", "offline library": return .open(.offline)
-        case "test a new model": return .open(.exam)
+        case "what was sent" where !inTalk: return .show("privacy.outbox")
+        case "offline books" where !inTalk, "offline library" where !inTalk: return .open(.offline)
+        case "test a new model" where !inTalk: return .open(.exam)
         default: break
         }
         if AfterDark.isWanted(w), settings.contains(where: { $0.id == AfterDark.setting }) { return wear(w) ?? .flip(AfterDark.setting, true) }
@@ -348,9 +350,10 @@ public struct AppSpeech: Sendable {
     }
 
     /// "Set the tone to playful", "make the tone kind and lively", "set the tone back to normal". Not "my mood": that's the journal's.
+    /// Nor "make the tone more serious": that's about a text.
     private func tone(_ w: [String]) -> AppStep? {
         guard ["set", "make", "change", "switch", "turn"].contains(w[0]), !w.contains("my"), let at = w.firstIndex(where: { ["tone", "mood"].contains($0) }), w[1..<at].allSatisfy(Self.small.contains) else { return nil }
-        let said = w[(at + 1)...].filter { !Self.small.contains($0) && !["to", "back", "chat", "and", "more"].contains($0) }
+        let said = w[(at + 1)...].filter { !Self.small.contains($0) && !["to", "back", "chat", "and"].contains($0) }
         if said == ["normal"] || said == ["usual"] { return .chat(.tone(MoodLevels())) }
         return MoodLevels(said: said).map { .chat(.tone($0)) }
     }

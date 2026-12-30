@@ -40,6 +40,9 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(one("Offline books"), .open(.offline)); XCTAssertEqual(one("Test a new model"), .open(.exam))
         XCTAssertEqual([AppPlace.tonight, .offline, .loose, .exam].map(\.name), ["Routines", "Offline books", "To do", "Test a new model"])
         XCTAssertEqual(one("What was sent"), .show("privacy.outbox"))
+        var talk = app
+        talk.inTalk = true
+        for s in ["What was sent", "Offline books", "Test a new model"] { XCTAssertNil(talk.read(s), s); XCTAssertNotNil(talk.read("open \(s)"), s) }
         // whichever name the list of settings has
         let new = ["privacy": "Hide personal details", "privacy.outbox": "What was sent", "answers.ahead": "Start while I type", "answers.touch": "Interactive answers", "app.itself": "Control the app by asking", "loose": "To do"]
         var renamed = app
@@ -62,7 +65,7 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertEqual(one.name, "Playful"); XCTAssertEqual(two.name, "Kind, Calm")
         XCTAssertEqual(self.one("set the tone back to normal"), .chat(.tone(MoodLevels())))
         XCTAssertFalse(AppGuard.needsTap(.chat(.tone(one)))); XCTAssertFalse(AppStep.chat(.tone(one)).repeats)
-        for s in ["set the tone to purple", "set my mood to calm", "set the tone", "set the tone to playful and loud"] { XCTAssertNil(self.one(s), s) }
+        for s in ["set the tone to purple", "set my mood to calm", "set the tone", "set the tone to playful and loud", "make the tone more serious"] { XCTAssertNil(self.one(s), s) }
         XCTAssertEqual(try JSONDecoder().decode(AppStep.self, from: JSONEncoder().encode(AppStep.chat(.tone(two)))), .chat(.tone(two)))
     }
 
@@ -173,6 +176,6 @@ final class AppSpeechTests: XCTestCase {
         XCTAssertFalse(AppGuard.needsTap(.chat(.seal))); XCTAssertTrue(AppGuard.needsTap(.chat(.unseal)))
         XCTAssertNil(one("seal the envelope"))
         for s in ["Turn on private", "make this chat private", "turn private on"] { XCTAssertEqual(one(s), .chat(.seal), s) }
-        XCTAssertEqual(one("turn off private"), .chat(.unseal)); XCTAssertNil(one("make the photo private"))
+        XCTAssertEqual(one("turn off private"), .chat(.unseal)); XCTAssertNil(one("make the photo private")); XCTAssertNil(one("make this private"))
     }
 }

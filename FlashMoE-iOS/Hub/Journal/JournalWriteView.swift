@@ -724,7 +724,10 @@ struct JournalEntryView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     }
                     RowGroup {
-                        ActRow(title: "Delete", danger: true) { typing = false; router.open(.journal); store.take(id) }
+                        ActRow(title: "Delete", danger: true) {
+                            typing = false; router.open(.journal); store.take(id)
+                            AskStage.shared.say("Deleted") { withAnimation(Theme.Motion.page) { store.bringBack() } }
+                        }
                     }
                 }
                 .padding(.horizontal, sizeClass == .regular ? Theme.Space.xxxl : Theme.Space.page).padding(.vertical, Theme.Space.m)

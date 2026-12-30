@@ -212,7 +212,7 @@ struct CompanionTalkView: View {
             a.voiceSymbol = "phone.fill"
             a.actions = {
                 [ComposerAction(title: "A photo from \(companion?.name ?? "them")", symbol: "person.crop.square", run: { asking = Asking(said: "") }),
-                 ComposerAction(title: ModelTitle.short(providers.label(conversation?.model ?? providers.resolvedDefault())), symbol: "cpu", run: { picking = true })]
+                 ComposerAction(title: "Model: " + ModelTitle.short(providers.label(conversation?.model ?? providers.resolvedDefault())), symbol: "cpu", run: { picking = true })]
             }
             a.chips = chips
             a.light = { light }

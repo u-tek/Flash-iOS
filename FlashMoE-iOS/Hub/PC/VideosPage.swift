@@ -62,7 +62,7 @@ struct VideosPage: View {
         }
         .sheet(item: $talk) { t in PromptBuilderView(talk: t, uses: "Use it", onUse: use) }
         .fullScreenCover(item: $full) { v in VideoViewer(video: v, space: space) }
-        .deletesVideo($deleting) { v in withAnimation(Theme.Motion.quick) { maker.delete(v) } }
+        .asksToDelete($deleting, name: \.title) { v in withAnimation(Theme.Motion.quick) { maker.delete(v) } }
         .alert("Download \(PCVideo.model)?", isPresented: $asking) {
             Button("Download") { Task { await maker.download() } }
             Button("Cancel", role: .cancel) {}
@@ -345,7 +345,7 @@ struct VideoViewer: View {
                     }
                 }
                 .toolbar(bare ? .hidden : .visible, for: .navigationBar)
-                .deletesVideo($deleting) { v in dismiss(); VideoMaker.shared.delete(v) }
+                .asksToDelete($deleting, name: \.title) { v in dismiss(); VideoMaker.shared.delete(v) }
         }
         .statusBarHidden(bare)
         .preferredColorScheme(.dark)
@@ -354,16 +354,6 @@ struct VideoViewer: View {
     }
 }
 
-extension View {
-    /// Asks before a video is deleted.
-    func deletesVideo(_ asked: Binding<KeptVideo?>, delete: @escaping (KeptVideo) -> Void) -> some View {
-        alert("Delete this video?", isPresented: Binding(get: { asked.wrappedValue != nil }, set: { if !$0 { asked.wrappedValue = nil } }),
-              presenting: asked.wrappedValue) { v in
-            Button("Delete", role: .destructive) { delete(v) }
-            Button("Cancel", role: .cancel) {}
-        }
-    }
-}
 
 /// Plays a file over and over, without sound: these have none.
 struct MovingPicture: UIViewRepresentable {

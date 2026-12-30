@@ -41,12 +41,6 @@ struct JournalView: View {
         .softTop()
         .scrollDismissesKeyboard(.interactively)
         .roomForAskBox()
-        .overlay(alignment: .bottom) {
-            ZStack { if let g = store.gone { Toast(word: "Deleted") { withAnimation(Theme.Motion.page) { store.bringBack() } }.id(g.id) } }
-                .padding(.bottom, AskStage.shared.height + Theme.Space.m)
-                .animation(Theme.Motion.pop, value: store.gone?.id)
-                .clearOfFold()
-        }
         .screenBackground()
         .pageName(beside ? "" : NavItem.journal.title, large: true)   // the list beside it says so
         .toolbar {

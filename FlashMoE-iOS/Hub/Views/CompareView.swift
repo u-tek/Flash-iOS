@@ -303,7 +303,7 @@ struct CompareView: View {
                 }
             }
         }
-        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked).environment(\.isSealed, store.conversation(chat)?.sealed == true) }
+        .sheet(isPresented: $picking) { ModelsSheet(selection: $picked) }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0, chat: chat) }
         .onChange(of: picked) { _, ref in
             guard let ref else { return }
@@ -313,6 +313,7 @@ struct CompareView: View {
         .onChange(of: session.columns.count) { fillAskBox() }
         .onAppear(perform: begin)
         .onDisappear { if !router.path.contains(.compare(chat)) { CompareSession.close(chat) } }
+        .environment(\.isSealed, store.conversation(chat)?.sealed == true)
     }
 
     private var flat: some View {

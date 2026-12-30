@@ -93,6 +93,7 @@ struct ImageStudioView: View {
                 CreateFrame(items: items, isHeld: pulling) { picture(current, ratio) } words: { caption(current) } thumb: { thumb($0, chosen: current) }
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)   // the page's room, whatever is in it: the canvas is made to fit that
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room.size = $0 }
         .fromFold(Fold.self, flat: true, { own, _ in own }, to: { room.fold = $0 })
         .safeAreaInset(edge: .bottom, spacing: 0) { if model != nil, !diffusion.isBusy, across == 0 { chips.transition(.opacity.combined(with: .offset(y: 16))) } }
@@ -271,7 +272,10 @@ struct ImageStudioView: View {
     private func picture(_ current: Recent?, _ ratio: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             canvas(current, ratio)
-            if wide, !diffusion.isBusy, let current { Wrap(gap: Theme.Space.s) { mainItems(current) }.buttonStyle(.pillQuiet) }
+            if wide, !diffusion.isBusy, let current {
+                Wrap(gap: Theme.Space.s) { mainItems(current) }.buttonStyle(.pillQuiet)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.foot = $0 + Theme.Space.m }
+            }
         }
     }
 

@@ -184,7 +184,7 @@ actor PassKeeper {
     /// The key for a reply that's about to be asked for.
     func key(_ id: UUID) async throws -> String {
         if let t = renewing[id] { return try await t.value }
-        guard let p = Self.pass(id) else { throw ProviderError("Sign in to ChatGPT again, in Settings under Accounts") }
+        guard let p = Self.pass(id) else { throw ProviderError("Sign in to ChatGPT again, in Settings → Models → Accounts") }
         if p.isGood() { return p.access }
         let t = Task { () throws -> String in
             do {
@@ -192,7 +192,7 @@ actor PassKeeper {
                 Self.keep(new, for: id)
                 return new.access
             } catch let e as ProviderError where [400, 401, 403].contains(e.status) {
-                throw ProviderError("ChatGPT signed this phone out. Sign in again, in Settings under Accounts")
+                throw ProviderError("ChatGPT signed this phone out. Sign in again, in Settings → Models → Accounts")
             }
         }
         renewing[id] = t

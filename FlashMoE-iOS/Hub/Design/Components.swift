@@ -874,6 +874,15 @@ extension View {
             .modifier(GrownFrom(id: u.url.absoluteString, space: space))
         }
     }
+
+    /// Asks before something goes for good. Nil: nothing is going.
+    func asksToDelete<T>(_ thing: Binding<T?>, _ word: String = "Delete", name: (T) -> String, _ delete: @escaping (T) -> Void) -> some View {
+        let called = thing.wrappedValue.map(name) ?? ""
+        return alert("\(word) “\(called)”?", isPresented: Binding(get: { thing.wrappedValue != nil }, set: { if !$0 { thing.wrappedValue = nil } }), presenting: thing.wrappedValue) { t in
+            Button(word, role: .destructive) { delete(t) }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
 }
 
 /// What a page grows out of, and the page.

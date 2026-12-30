@@ -98,7 +98,7 @@ struct LibraryView: View {
         .modifier(AddsFiles(dir: Workspace.root, importing: $importing, naming: $naming, done: list))
         .pictureViewer($show, from: space)
         .fullScreenCover(item: $film) { v in VideoViewer(video: v, space: space) }
-        .deletesVideo($deletingVideo) { v in videos.delete(v) }
+        .asksToDelete($deletingVideo, name: \.title) { v in videos.delete(v) }
         .sheet(item: $preview) { ArtifactPreviewView(artifact: $0) }
         .sheet(item: $reading) { ZimReaderView(start: $0.url) }
         .fullScreenCover(isPresented: $recording) {
@@ -106,7 +106,7 @@ struct LibraryView: View {
         }
         .quickLookPreview($look, in: files.compactMap(\.file))
         .deletesPicture($deletingPicture) { a in store.deletePicture(a); made.removeAll { $0.picture?.id == a.id } }
-        .modifier(DeletesFile(thing: $deleting, delete: delete))
+        .asksToDelete($deleting, name: \.title) { delete($0) }
         .onAppear { list(); library.refresh() }
         .refreshable { list(); library.refresh() }
         .task(id: Stamp(chats: store.conversations.map { [$0.id.hashValue, $0.messages.count] }, isLooking: show != nil)) { await gather() }

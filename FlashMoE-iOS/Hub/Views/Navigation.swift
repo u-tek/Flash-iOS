@@ -342,7 +342,7 @@ struct NavRail: View {
         ScrollView {
             VStack(spacing: Theme.Space.xxs) {
                 button("Chats", "bubble.left", isHere: router.path.isEmpty || SideChats.shows(on: router.path),
-                       dot: ChatsNow(runner).waitsForYou(store.conversations)?.dot, go: chats)
+                       has: ChatsNow(runner).waitsForYou(store.conversations), go: chats)
                 ForEach(NavItem.places) { place($0) }
                 Color.white.opacity(0.25).frame(width: 40, height: 1).padding(.vertical, Theme.Space.s)
                 ForEach(NavItem.last) { place($0) }
@@ -356,17 +356,17 @@ struct NavRail: View {
     }
 
     private func place(_ p: NavPlace) -> some View {
-        button(p.title, p.symbol, isHere: isHere(p), dot: p.hasNew ? Theme.Palette.newReply : nil) {
+        button(p.title, p.symbol, isHere: isHere(p), has: p.hasNew ? .new : nil) {
             // the list is beside the page: open whoever wrote last
             if p.item == .companions, hasSide, let c = CompanionStore.shared.latest { router.open(.companion(c)) } else { router.open(p.page) }
         }
     }
 
-    private func button(_ title: String, _ symbol: String, isHere: Bool, dot: Color?, go: @escaping () -> Void) -> some View {
+    private func button(_ title: String, _ symbol: String, isHere: Bool, has: ChatStanding?, go: @escaping () -> Void) -> some View {
         Button(action: go) {
             VStack(spacing: 3) {
                 Image(systemName: symbol).font(.system(size: 18)).frame(height: 22)
-                    .overlay(alignment: .topTrailing) { if let dot { GlowDot(color: dot).offset(x: 6, y: -2) } }
+                    .overlay(alignment: .topTrailing) { if let dot = has?.dot { GlowDot(color: dot).offset(x: 6, y: -2) } }
                 Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white.opacity(isHere ? 1 : 0.68))
@@ -375,14 +375,16 @@ struct NavRail: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.press)
-        .accessibilityValue(dot == nil ? "" : "New")
+        .accessibilityValue(has?.spoken ?? "")
         .accessibilityAddTraits(isHere ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }   // the names stay small, whatever size is set
     }
 
-    /// The first page with the list beside it; there already, the list goes or comes back.
+    /// The first page with the list beside it; there already, the list goes or comes back. What stands beside a
+    /// chat has the list's room.
     private func chats() {
         if !hasSide { PanelState.shared.toggle() }
-        else if SideChats.shows(on: router.path) { sideOpen.toggle() }
+        else if SideChats.shows(on: router.path), !AskStage.shared.model(for: router.path.last).isSplit { sideOpen.toggle() }
         else { router.home(); sideOpen = true }
     }
 }

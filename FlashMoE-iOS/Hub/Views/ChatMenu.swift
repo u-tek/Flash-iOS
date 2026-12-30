@@ -10,9 +10,9 @@ import HubKit
 struct ChatMore: View {
     let chat: UUID
     let isBar: Bool
+    let list: InboxState
+    @Binding var writing: PromptDraft?
     @State private var isOpen = false
-    @State private var list = InboxState()
-    @State private var writing: PromptDraft?
     private let desk = MoodDesk.shared
 
     var body: some View {
@@ -21,18 +21,30 @@ struct ChatMore: View {
             .popover(isPresented: $isOpen) {
                 ChatMenu(chat: chat, list: list, writing: $writing).presentationCompactAdaptation(.popover)
             }
-            .sheet(item: $writing) { SystemPromptSheet(chat: chat, isNew: $0 == .new) }
-            .modifier(InboxDialogs(list: list))
             .onChange(of: desk.open, initial: true) { if desk.open == chat { open() } }
-            .onChange(of: list.undo?.id) {   // put off: the chat stays open
-                guard let u = list.undo, HubServices.shared.router.openChat == chat else { return }
-                AskStage.shared.say(u.word) { HubServices.shared.store.restore(u.was) }
-            }
     }
 
     private func open() {
         AskStage.shared.takeCursorOut()
         isOpen = true
+    }
+}
+
+/// What its rows open. The page has these: the button is another one when something comes to stand beside the
+/// chat, and what's being written would go with the old one.
+struct ChatMoreSheets: ViewModifier {
+    let chat: UUID
+    let list: InboxState
+    @Binding var writing: PromptDraft?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $writing) { SystemPromptSheet(chat: chat, isNew: $0 == .new) }
+            .modifier(InboxDialogs(list: list))
+            .onChange(of: list.undo?.id) {   // put off: the chat stays open
+                guard let u = list.undo, HubServices.shared.router.openChat == chat else { return }
+                AskStage.shared.say(u.word) { HubServices.shared.store.restore(u.was) }
+            }
     }
 }
 

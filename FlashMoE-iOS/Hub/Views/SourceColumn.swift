@@ -106,6 +106,7 @@ struct SourceColumnHost: View {
             }
             .animation(held == nil ? Theme.Motion.page : nil, value: width)
         }
+        .environment(\.isSealed, router.path.last?.isSealed == true)
         .ignoresSafeArea(aside == nil ? SafeAreaRegions.keyboard : [])   // what's asked on the side is typed there
         .onChange(of: ask.beside) { _, page in if let page { ask.lastFile = page } }
         .onChange(of: room) { _, wide in fold(wide) }

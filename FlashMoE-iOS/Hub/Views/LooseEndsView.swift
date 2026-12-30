@@ -42,6 +42,7 @@ struct LooseEndsView: View {
             if !g.open.isEmpty { LooseGroup(title: "Open", all: g.open, asked: $asked) }
             if !g.later.isEmpty { LooseGroup(title: "Later", all: g.later, asked: $asked) }
             if !own.isEmpty { fromJournal(own) }
+            if own.isEmpty, desk.ends.open.isEmpty { NothingYet("Nothing yet").padding(.vertical, Theme.Space.xxxl) }
         }
         .animation(Theme.Motion.page, value: desk.ends)
         .animation(Theme.Motion.page, value: desk.own)

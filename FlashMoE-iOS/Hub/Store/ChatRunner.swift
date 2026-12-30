@@ -188,12 +188,12 @@ final class ChatRunner {
     }
 
     /// Replace a user message's text and continue from there.
-    func edit(_ messageId: UUID, newText: String, in convId: UUID) {
+    func edit(_ messageId: UUID, newText: String, adding: [Attachment], in convId: UUID) {
         guard !isRunning else { return }
         store.wake(convId)
         store.update(convId) { c in
             guard let i = c.messages.firstIndex(where: { $0.id == messageId }) else { return }
-            let atts = c.messages[i].attachments
+            let atts = c.messages[i].attachments + adding
             c.messages.removeSubrange(i...)
             c.messages.append(.user(newText, attachments: atts))
         }

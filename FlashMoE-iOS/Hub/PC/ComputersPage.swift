@@ -12,6 +12,7 @@ struct ComputersPage: View {
     @State private var hosts = SSHHosts.all
     @State private var sheet: Sheet?
     @State private var adding: AddKind?
+    @State private var removing: PCLink.PC?
     private let link = PCLink.shared
     private let help = PCHelp.shared
 
@@ -54,6 +55,7 @@ struct ComputersPage: View {
             await ChangeDesk.shared.look()
         }
         .adds($adding, changed: reload)
+        .asksToDelete($removing, "Remove", name: \.name) { _ in withAnimation(Theme.Motion.pane) { link.unpair() } }
         .sheet(item: $sheet, onDismiss: reload) { s in
             SettingsSheet {
                 switch s {
@@ -84,7 +86,7 @@ struct ComputersPage: View {
             }
             if let h = pcHost { find(h) }
             Divider()
-            Button("Remove", systemImage: "trash", role: .destructive) { withAnimation(Theme.Motion.pane) { link.unpair() } }
+            Button("Remove", systemImage: "trash", role: .destructive) { removing = pc }
         }
         .id("model.pc.asks")
     }
