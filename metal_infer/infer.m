@@ -250,8 +250,6 @@ static int g_kv_seq_len = MAX_SEQ_LEN;
 #define THINK_START_TOKEN   248068  // <think>
 #define THINK_END_TOKEN     248069  // </think>
 
-#define MODEL_PATH_DEFAULT "/Users/danielwoods/.cache/huggingface/hub/models--mlx-community--Qwen3.5-397B-A17B-4bit/snapshots/39159bd8aa74f5c8446d2b2dc584f62bb51cb0d3"
-
 typedef struct {
     uint16_t d;  // fp16
     int8_t   qs[GGUF_QK8_0];
@@ -5432,7 +5430,7 @@ int main(int argc, char **argv) {
         // Initialize model config with 397B defaults
         config_init_defaults();
 
-        const char *model_path = MODEL_PATH_DEFAULT;
+        const char *model_path = ".";
         const char *weights_path = NULL;
         const char *manifest_path = NULL;
         const char *gguf_embedding_path = NULL;
@@ -5616,7 +5614,7 @@ int main(int argc, char **argv) {
         }
 
         if (!g_stream_mode) {
-            printf("=== Qwen3.5-397B-A17B Metal Inference Engine ===\n");
+            printf("=== Qwen4 Metal Inference Engine ===\n");
             printf("Model:    %s\n", model_path);
             printf("Weights:  %s\n", weights_path);
             printf("Manifest: %s\n", manifest_path);
