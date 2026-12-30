@@ -6,50 +6,19 @@
 import HubKit
 import SwiftUI
 
-/// How fast each of them writes, side by side.
+/// How fast the PC writes, and the phone's own model.
 struct PCSpeeds: View {
     private let link = PCLink.shared
 
-    private struct Side: Identifiable { let id: String; let model: String; let speed: Double?; let measured: Bool }
-
-    private var sides: [Side] {
-        let ref = link.phone, phone = link.speed(of: ref)
-        return [Side(id: "PC", model: link.pc?.model ?? "", speed: link.pc?.speed.flatMap { $0 > 0 ? $0 : nil }, measured: true)]
-            + (ref.map { [Side(id: "Phone", model: $0.model, speed: phone?.perSecond, measured: phone?.measured == true)] } ?? [])
-    }
-
-    /// "2.6×": the PC next to the phone.
-    private func times(_ all: [Side]) -> String? {
-        guard let pc = all.first?.speed, let phone = all.first(where: { $0.id == "Phone" })?.speed, phone > 0 else { return nil }
-        return String(format: pc / phone >= 10 ? "%.0f×" : "%.1f×", pc / phone)
-    }
-
-    private func words(_ s: Side, _ all: [Side]) -> String {
-        guard let t = s.speed else { return "Not measured yet" }
-        return (s.id == "PC" ? times(all).map { $0 + " · " } ?? "" : "") + (s.measured ? "" : "About ") + ModelFit.formatSpeed(t) + " tok/s"
-    }
-
     var body: some View {
-        let all = sides, top = max(all.compactMap(\.speed).max() ?? 1, 0.1)
-        VStack(spacing: Theme.Space.m) {
-            ForEach(all) { s in
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                        Text(s.id).foregroundStyle(Theme.Palette.text)
-                        Text(ModelTitle.short(s.model)).foregroundStyle(Theme.Palette.textSecondary).truncationMode(.middle)
-                        Spacer(minLength: Theme.Space.s)
-                        Text(words(s, all)).monospacedDigit().foregroundStyle(s.speed == nil ? Theme.Palette.textSecondary : Theme.Palette.text).layoutPriority(1)
-                    }
-                    .font(Theme.Typography.line).lineLimit(1)
-                    Pill().fill(Theme.Palette.surfaceStrong).frame(height: 4)
-                        .overlay(alignment: .leading) {
-                            GeometryReader { g in Pill().fill(Theme.Palette.text).frame(width: s.speed.map { max(4, g.size.width * $0 / top) } ?? 0) }
-                        }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .animation(Theme.Motion.quick, value: top)
+        let phone = link.speed(of: link.phone)
+        RowLine(title: "Speed", value: words(link.pc?.speed, isMeasured: true))
+        if link.phone != nil { RowLine(title: "This iPhone’s speed", value: words(phone?.perSecond, isMeasured: phone?.measured == true)) }
+    }
+
+    private func words(_ speed: Double?, isMeasured: Bool) -> String {
+        guard let speed, speed > 0 else { return "Not measured yet" }
+        return (isMeasured ? "" : "About ") + ModelFit.formatSpeed(speed) + " tok/s"
     }
 }
 

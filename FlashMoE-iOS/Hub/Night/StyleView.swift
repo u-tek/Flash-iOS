@@ -32,16 +32,7 @@ struct StyleView: View {
                 }
                 StyleSample(texts: style.trained?.examples ?? Self.samples, strength: $style.strength)
                     .padding(.top, Theme.Space.m)
-                GroupTitle("Learn from")
-                    .padding(.top, Theme.Space.xxxl).padding(.bottom, Theme.Space.s)
-                Toggle(isOn: $style.usesChats) { words("Your messages in this app", stock.map { "\($0.messages) message\($0.messages == 1 ? "" : "s")" } ?? " ") }
-                    .padding(.vertical, Theme.Space.m)
-                Hairline()
-                Toggle(isOn: Binding(get: { style.usesFiles }, set: { on in
-                    if on, style.files.isEmpty { importing = true } else { style.usesFiles = on }
-                })) { words("Files you choose", style.files.isEmpty ? nil : "\(style.files.count) file\(style.files.count == 1 ? "" : "s")") }
-                    .padding(.vertical, Theme.Space.m)
-                if style.usesFiles { files }
+                sources.padding(.top, Theme.Space.xxxl)
             }
             .padding(.horizontal, Theme.Space.page).padding(.vertical, Theme.Space.m)
             .readableWidth()
@@ -74,32 +65,21 @@ struct StyleView: View {
 
     private struct Sources: Hashable { var chats: Bool; var files: [UUID]; var models: Int }
 
-    private func words(_ title: String, _ detail: String?) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Text(title).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-            if let detail { Text(detail).font(Theme.Typography.line).monospacedDigit().foregroundStyle(Theme.Palette.textSecondary) }
-        }
-    }
-
-    private var files: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(style.files) { f in
-                HStack {
-                    Text(f.displayName).font(Theme.Typography.line).foregroundStyle(Theme.Palette.textSecondary).lineLimit(1)
-                    Spacer(minLength: Theme.Space.m)
-                    Button { style.remove(f) } label: {
-                        Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(Theme.Palette.textSecondary)
-                            .frame(width: Theme.Size.iconButton, height: Theme.Size.iconButton).contentShape(Rectangle())
+    private var sources: some View {
+        RowGroup(title: "Learn from") {
+            ToggleRow(title: "Your messages in this app" + (stock.map { ", \($0.messages)" } ?? ""), isOn: $style.usesChats)
+            ToggleRow(title: "Files you choose", isOn: Binding(get: { style.usesFiles }, set: { on in
+                if on, style.files.isEmpty { importing = true } else { style.usesFiles = on }
+            }))
+            if style.usesFiles {
+                ForEach(style.files) { f in
+                    RowLine(title: f.displayName) {
+                        MoreMenu(of: f.displayName) { Button("Remove", systemImage: "trash", role: .destructive) { style.remove(f) } }
+                            .padding(.trailing, -Theme.Space.m)
                     }
-                    .buttonStyle(.press)
-                    .accessibilityLabel("Remove \(f.displayName)")
                 }
+                ActRow(title: "Add files", symbol: "plus") { importing = true }
             }
-            Button { importing = true } label: {
-                Text("Add files").font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.text)
-                    .frame(minHeight: Theme.Size.iconButton).contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
         }
     }
 

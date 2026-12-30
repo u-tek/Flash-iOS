@@ -169,7 +169,7 @@ private struct PCDetails: View {
                     TypedRow(title: "Name", value: pc.name) { link.rename($0) }
                     RowLine(title: "Address", value: pc.base.host())
                     RowLine(title: "ComfyUI", value: pc.pictures ? "On" : "Off")
-                    PCSpeeds().padding(.horizontal, RowSpace.side).padding(.vertical, Theme.Space.l)
+                    PCSpeeds()
                 }
                 if let host {
                     RowGroup(title: "Console") {

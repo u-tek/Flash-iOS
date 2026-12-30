@@ -60,9 +60,6 @@ struct ProfilesView: View {
         ("Only the basics", "Strip the app down to the least: no tiles, no greeting, only the ask box and a clock on Home, and hide the places I use least: Companions, Browser and Routines (tonight)."),
         ("Habit page", "Add a page where I tick off habits each day and see my streaks, put it on Home as a card and among the places."),
         ("My week", "Make a page with my week: what’s on in my calendar, my open reminders and my mood from the journal. Put it on Home as a card and among the places."),
-        ("Warm paper", "Make the app feel like a warm paper notebook: cream pages, brown ink, a serif, soft corners."),
-        ("Green terminal", "Make the app look like an old green terminal: black, monospaced, square corners, scan lines, no animations."),
-        ("For studying", "Make a study version of the app: calm colours, a focus timer page on Home, short clear answers, and a button under answers that quizzes me on it."),
     ]
 }
 
@@ -115,7 +112,7 @@ struct ProfileGrid: View {
     /// the app as it came
     static let standard = "Standard"
 
-    var hasMenus = true
+    let hasMenus: Bool
     @Binding var importing: Bool
     @State private var shelf = ProfileShelf.shared
     @State private var renaming: AppProfile?

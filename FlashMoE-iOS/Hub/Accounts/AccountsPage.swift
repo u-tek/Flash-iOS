@@ -17,7 +17,6 @@ struct AccountsPage: View {
     @State private var health: [UUID: Health] = [:]
     /// those that answered in the last five minutes aren't asked again
     private static var answered: [UUID: Date] = [:]
-    @State private var keys = 0   // a key was saved or taken out
     private let pc = PCLink.shared
 
     enum Health { case good, refused, away }
@@ -43,13 +42,10 @@ struct AccountsPage: View {
             tiles(mine.isEmpty ? "Connect" : "Add", others.map { b in Tile(id: b.id, name: b.name, brand: b) { sheet = .service(b.id) } })
             tiles("At home", atHome)
             RowGroup(title: "Other keys") {
-                KeyRow(id: "connect.github", name: "GitHub", brand: "github", account: GitHub.tokenAccount, link: GitHub.newTokenURL) { keys += 1 }
-                KeyRow(id: "model.token", name: "Hugging Face token", brand: "huggingface", account: HuggingFace.tokenAccount,
-                       link: URL(string: "https://huggingface.co/settings/tokens")) { keys += 1 }
-                KeyRow(id: "keys.brave", name: "Brave Search", brand: "brave", account: SearchBackend.brave.keyAccount,
-                       link: URL(string: "https://api-dashboard.search.brave.com/app/keys")) { keys += 1 }
-                KeyRow(id: "keys.tavily", name: "Tavily Search", brand: "tavily", account: SearchBackend.tavily.keyAccount,
-                       link: URL(string: "https://app.tavily.com/home")) { keys += 1 }
+                key("connect.github", "GitHub", GitHub.tokenAccount, GitHub.newTokenURL)
+                key("model.token", "Hugging Face token", HuggingFace.tokenAccount, URL(string: "https://huggingface.co/settings/tokens"))
+                key("keys.brave", "Brave Search", SearchBackend.brave.keyAccount, URL(string: "https://api-dashboard.search.brave.com/app/keys"))
+                key("keys.tavily", "Tavily Search", SearchBackend.tavily.keyAccount, URL(string: "https://app.tavily.com/home"))
             }
         }
         .animation(Theme.Motion.pane, value: mine.map(\.id))
@@ -66,12 +62,22 @@ struct AccountsPage: View {
         }
     }
 
+    /// A key by itself, and where it comes from.
+    private func key(_ id: String, _ title: String, _ account: String, _ link: URL?) -> some View {
+        UnfoldRow(id: id, title: title, value: SettingsDesk.shared.open.contains(id) || Keychain.get(account) == nil ? nil : "Saved") {
+            SecretField(prompt: "Key", account: account)
+            if let link {
+                Link(destination: link) { RowLine(title: "Get a key") { Image(systemName: "arrow.up.right").foregroundStyle(Theme.Palette.textSecondary) } }.buttonStyle(RowStyle())
+            }
+        }
+    }
+
     // MARK: connected
 
     private var connected: some View {
         let spent = Dictionary(SpendLedger.shared.byProvider(SpendLedger.shared.entries(in: SpendLedger.monthInterval())).compactMap { g in g.providerId.map { ($0, g.usd) } }, uniquingKeysWith: +)
         return VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text("Connected").font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).padding(.leading, Theme.Space.s).accessibilityAddTraits(.isHeader)
+            GroupTitle("Connected").padding(.leading, Theme.Space.s)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Theme.Space.m)], spacing: Theme.Space.m) {
                 ForEach(mine) { a in
                     AccountCard(account: a, spent: spent[a.id] ?? 0, health: health[a.id]) { sheet = .account(a.id) }
@@ -132,7 +138,7 @@ struct AccountsPage: View {
 
     private func tiles(_ title: String, _ all: [Tile]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            Text(title).font(Theme.Typography.groupTitle).foregroundStyle(Theme.Palette.text).padding(.leading, Theme.Space.s).accessibilityAddTraits(.isHeader)
+            GroupTitle(title).padding(.leading, Theme.Space.s)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: Theme.Space.s)], spacing: Theme.Space.xl) {
                 ForEach(all) { t in
                     Button { Feel.tick(); t.act() } label: {
@@ -213,47 +219,5 @@ struct BrandMark: View {
         } else {
             BrandLogo(brand: brand, size: size)
         }
-    }
-}
-
-// MARK: - other keys
-
-private struct KeyRow: View {
-    let id: String
-    let name: String
-    let brand: String
-    let account: String
-    var link: URL? = nil
-    let changed: () -> Void
-    private var desk: SettingsDesk { .shared }
-
-    var body: some View {
-        let isOpen = desk.open.contains(id)
-        VStack(spacing: 0) {
-            Button { withAnimation(Theme.Motion.grow) { if isOpen { desk.open.remove(id); changed() } else { desk.open.insert(id) } } } label: {
-                HStack(spacing: Theme.Space.l) {
-                    if let b = Brand.of(brand) { BrandIcon(brand: b, size: 32) }
-                    Text(name).font(Theme.Typography.body).foregroundStyle(Theme.Palette.text)
-                    Spacer(minLength: Theme.Space.m)
-                    if Keychain.get(account) != nil { Text("Saved").font(Theme.Typography.body).foregroundStyle(Theme.Palette.textSecondary) }
-                    RowArrow(down: isOpen)
-                }
-                .padding(.horizontal, RowSpace.side).frame(minHeight: RowSpace.height).contentShape(Rectangle())
-            }
-            .buttonStyle(RowStyle())
-            if isOpen {
-                VStack(alignment: .leading, spacing: 0) {
-                    SecretField(prompt: "Key", account: account)
-                    if let link {
-                        Link(destination: link) { Label("Get a key", systemImage: "arrow.up.right") }
-                            .font(Theme.Typography.line.weight(.medium)).foregroundStyle(Theme.Palette.textSecondary)
-                            .padding(.leading, RowSpace.side).padding(.bottom, Theme.Space.l)
-                    }
-                }
-                .transition(.opacity.combined(with: .offset(y: -Theme.Space.m)))
-            }
-        }
-        .clipped()
-        .setting(id)
     }
 }

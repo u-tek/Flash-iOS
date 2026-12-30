@@ -28,7 +28,7 @@ struct PCAgentsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showNew) { NewPCJobView(hostId: host) }
+        .sheet(isPresented: $showNew) { NewPCJobView(host: host) }
     }
 
     private func row(_ job: PCJob) -> some View {
@@ -137,9 +137,8 @@ struct PCJobView: View {
 }
 
 private struct NewPCJobView: View {
+    let host: UUID
     @Environment(\.dismiss) private var dismiss
-    @State private var hosts = SSHHosts.all
-    @State var hostId: UUID?
     @AppStorage("hub.pcAgent.folder") private var folder = "~"
     @AppStorage("hub.pcAgent.agent") private var agentRaw = PCAgentKind.claude.rawValue
     @State private var task = ""
@@ -152,9 +151,6 @@ private struct NewPCJobView: View {
         NavigationStack {
             Form {
                 SettingsGroup {
-                    Picker("Computer", selection: $hostId) {
-                        ForEach(hosts) { Text($0.name).tag(Optional($0.id)) }
-                    }
                     Picker("Agent", selection: $agentRaw) {
                         ForEach(PCAgentKind.allCases) { Text($0.name).tag($0.rawValue) }
                     }
@@ -177,7 +173,7 @@ private struct NewPCJobView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if starting { ProgressView() } else {
                         Button("Start") { start() }
-                            .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hostId == nil)
+                            .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
@@ -186,7 +182,7 @@ private struct NewPCJobView: View {
     }
 
     private func start() {
-        guard let host = hosts.first(where: { $0.id == hostId }) else { return }
+        guard let host = SSHHosts.all.first(where: { $0.id == host }) else { return }
         starting = true
         error = nil
         Task {
