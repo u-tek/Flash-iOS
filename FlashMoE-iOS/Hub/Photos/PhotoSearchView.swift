@@ -1,5 +1,5 @@
 /*
- * PhotoSearchView.swift — Settings → Photo search: index status and a search box.
+ * PhotoSearchView.swift — Settings → Memory → Search my photos: index status and a search box.
  * Styling comes from Theme / Components.
  */
 

@@ -267,7 +267,7 @@ extension AppPage {
         case .file, .folder: "Files"
         case .recording: "Recordings"
         case .quiz: "Quiz"
-        case .examRound: "Exam"
+        case .examRound: SettingsDesk.name("model.exam")
         case .console: "Computer"
         case .comfy: "ComfyUI"
         case .companion, .companionAbout, .companionSetup: "Companions"
