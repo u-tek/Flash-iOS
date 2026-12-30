@@ -146,12 +146,13 @@ struct LibraryView: View {
     }
 
     private func adds<Name: View>(@ViewBuilder _ name: () -> Name) -> some View {
-        Menu {
+        let name = name()
+        return Menu {
             Button("Files", systemImage: "doc.badge.plus") { importing = true }
             Button("Folder", systemImage: "folder.badge.plus") { naming = true }
             Button("Recording", systemImage: "record.circle") { recording = true }
             Button("Offline books", systemImage: "books.vertical") { router.push(.offline) }
-        } label: { name() }
+        } label: { name }
     }
 
     /// The button that fills what's empty.
